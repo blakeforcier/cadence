@@ -1,18 +1,71 @@
-# Cadence
+<div align="center">
+  <img src="cadence.svg" width="76" alt="">
+  <h1>Cadence</h1>
+  <p><strong>Voice dictation for Ubuntu, right where you type.</strong><br>
+  Hold <kbd>F10</kbd> to talk, or tap to start and stop. Works offline after setup.</p>
+  <p>
+    <a href="https://github.com/blakeforcier/cadence/releases/download/v0.1.0/cadence-setup_0.1.0_amd64.deb"><strong>Download for Ubuntu 26.04 LTS ↓</strong></a>
+    &nbsp; · &nbsp; <a href="#install-on-ubuntu">Install</a>
+    &nbsp; · &nbsp; <a href="#see-cadence-in-action">More demos</a>
+    &nbsp; · &nbsp; <a href="#limits-and-privacy">Privacy</a>
+  </p>
+</div>
 
-Hold **F10** to dictate at your cursor, or tap once to start and again to finish. Cadence can clean up speech, edit selected text and remember a different writing style for each app or Chrome website. It runs on your computer by default, without an account or API key.
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/dictation.png">
+    <img src="docs/media/dictation.gif" alt="Cadence previews a dictated reply, inserts Friday at 10, then switches between the full transcript and the corrected message." width="800">
+  </picture>
+</p>
+<p align="center"><em>“Let’s meet at the coffee shop on Thursday. Actually, make that Friday at ten.”</em><br>
+Cadence keeps Friday. Choose <strong>Full transcript</strong> to see both dates.</p>
 
-### [Download Cadence Setup for Ubuntu 26.04 LTS →](https://github.com/blakeforcier/cadence/releases/download/v0.1.0/cadence-setup_0.1.0_amd64.deb)
+## Install on Ubuntu
 
 **Requirements** · Ubuntu 26.04 LTS with GNOME 50, an Intel or AMD 64-bit processor, internet for setup and 5 GB free.
 
-1. Open the downloaded `.deb` with **App Center** and click **Install**.
+1. [Download Cadence Setup](https://github.com/blakeforcier/cadence/releases/download/v0.1.0/cadence-setup_0.1.0_amd64.deb), open the `.deb` with **App Center** and click **Install**.
 2. Press the **Super** key, search for **Cadence Setup**, open it and click **Install Cadence**. Setup downloads about 3.4 GB and checks the model files. You can resume interrupted model downloads.
 3. Click **Open Cadence** to try the editor. **Sign out of Ubuntu and back in once** to activate F10 and the top-bar icon. You can close the editor and still use F10.
 
 If the file opens in Archive Manager, right-click it and choose **Open With → App Center**. Alternatively, run `sudo apt install ~/Downloads/cadence-setup_0.1.0_amd64.deb` and continue with step 2. The [release page](https://github.com/blakeforcier/cadence/releases/tag/v0.1.0) includes a SHA-256 checksum.
 
 Cadence is an independent GTK 4 app inspired by [Google Rambler](https://support.google.com/googlebook/answer/18429213?hl=en-IN) and [Michler Labs’ desktop dictation app](https://michlerlabs.com/posts/rambler). It uses Whisper and Qwen locally. Setup includes Google Cloud CLI for optional Gemini Live support. [Cloud processing](#choose-how-cadence-processes-recordings) stays off until you enable it.
+
+## See Cadence in action
+
+These clips show Cadence running on Ubuntu with synthetic speech and local processing. The reply field is a sample app. Pauses are shortened for the demos.
+
+### Switch tone while you talk
+
+Click the icon next to the timer and pick **Personal**. The heart shows which tone is active. Turn on [Remember tones from the pill](#writing-styles) to keep your choice for that app or Chrome website.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/tone-picker.png">
+    <img src="docs/media/tone-picker.gif" alt="The recording pill opens six tone options. Personal gets a checkmark and a heart replaces the speech bubble." width="550">
+  </picture>
+</p>
+
+### Change one detail by voice
+
+In the [draft editor](#edit-a-draft), press <kbd>Ctrl</kbd> + <kbd>E</kbd> and say “Change Friday to Saturday.” The rest of the invitation stays the same.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/voice-edit.png">
+    <img src="docs/media/voice-edit.gif" alt="The editor waveform responds to a voice command. Cadence changes Friday to Saturday in the draft." width="620">
+  </picture>
+</p>
+
+### Set your writing style and recording colors
+
+Give Gmail a professional tone and keep Messages casual. Choose the color of the recording pill, adjust the glow or hide the live transcript. Select either screenshot to enlarge it.
+
+<p align="center">
+  <a href="docs/media/writing-styles.png"><img src="docs/media/writing-styles.png" alt="Writing styles for Gmail with Professional tone, no emojis and personal instructions" width="49%"></a>
+  <a href="docs/media/overlay.png"><img src="docs/media/overlay.png" alt="Overlay settings with a green recording pill, six colors and switches for shimmer, border and live transcript" width="49%"></a>
+</p>
 
 ## Dictate at the cursor
 
@@ -73,6 +126,10 @@ Cadence uses GNOME's text input information when the app provides it. The select
 ## Choose how Cadence processes recordings
 
 Open **Cadence → Settings → Processing** or click the provider badge. Your choice applies to the editor, F10 and the clipboard shortcut. The header names the selected provider. In Gemini Live mode, the F10 pill shows a white version of [Google’s three-bar Live icon](https://support.google.com/gemini/answer/15274899?hl=en) beside the timer. Other modes show the Antigravity logo, the Gemini API label or a microphone for local processing. Choose **Use** next to **On device** to return to offline dictation.
+
+<p align="center">
+  <a href="docs/media/processing.png"><img src="docs/media/processing.png" alt="Processing settings with On device active and optional Gemini Live, Antigravity and Gemini API providers" width="650"></a>
+</p>
 
 ### Gemini Live with Google Cloud OAuth
 
