@@ -15,3 +15,5 @@ credentials.json
 *.wav
 *.pcm
 *.log
+dist/
+*.deb

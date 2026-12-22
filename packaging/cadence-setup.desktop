@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Cadence Setup
+Comment=Install or update Cadence voice dictation for this account
+Exec=/usr/bin/python3 -I /usr/lib/cadence-setup/setup_ui.py
+Icon=cadence-setup
+Terminal=false
+Categories=Utility;
+Keywords=Speech;Dictation;Voice;Cadence;
+StartupNotify=true
