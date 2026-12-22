@@ -1,0 +1,8 @@
+{
+  "uuid": "cadence@local",
+  "name": "Cadence Dictation",
+  "description": "Hold to dictate or tap twice. Shows a voice-reactive recording indicator and inserts the result in the original window.",
+  "shell-version": ["50"],
+  "settings-schema": "org.gnome.shell.extensions.cadence",
+  "version": 1
+}

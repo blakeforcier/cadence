@@ -1,0 +1,82 @@
+.cadence-pill {
+  min-width: 118px; border: 1px solid #54e68e; border-radius: 26px;
+  background-color: #000000; color: #f4f8f5;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.32);
+}
+.cadence-status {
+  padding: 8px 12px; spacing: 12px; font-size: 16px; font-weight: 500;
+}
+.cadence-tone {
+  background-color: #182b21; color: #a1f5c0; padding: 6px 8px;
+  border-radius: 16px; min-width: 32px;
+}
+.cadence-tone:hover { background-color: #29593c; }
+.cadence-tone-icons { spacing: 2px; }
+.cadence-above { spacing: 10px; }
+.cadence-tone-menu {
+  background-color: #060907; border: 1px solid #38463d; border-radius: 20px;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.35); padding: 10px; spacing: 5px;
+}
+.cadence-tone-title { color: #bbcabf; font-size: 13px; font-weight: 600; padding: 3px 9px 5px; }
+.cadence-tone-row { spacing: 5px; }
+.cadence-tone-option {
+  background-color: #171b19; color: #f4f8f5; padding: 10px;
+  border-radius: 11px; font-size: 14px; font-weight: 500;
+}
+.cadence-tone-option:hover { background-color: #2a332e; }
+.cadence-tone-option:checked { background-color: #114429; color: #93f8b8; }
+.cadence-tone-items { spacing: 8px; min-width: 144px; }
+.cadence-sheen {
+  border: 1px solid #92f8b8; border-radius: 25px;
+  background-gradient-direction: vertical;
+  background-gradient-start: #218851; background-gradient-end: #042614;
+  box-shadow: 0 0 19px 2px rgba(84,230,142,0.78);
+}
+.cadence-card {
+  padding: 18px; spacing: 13px; border-radius: 20px; width: 400px; color: #f4f8f5;
+  background-color: #0d0f0e; border: 1px solid #363f39;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.38); font-size: 15px;
+}
+.cadence-card-title { font-weight: bold; font-size: 16px; }
+.cadence-actions { spacing: 8px; }
+.cadence-action { border-radius: 11px; background-color: #212522; padding: 9px 14px; font-weight: 500; }
+.cadence-action:hover { background-color: #2e3531; }
+.cadence-primary { background-color: #54e68e; color: #021b0d; }
+.cadence-primary:hover { background-color: #82f3ac; }
+
+.cadence-preview, .cadence-result {
+  color: #f4f8f5; background-color: #000000;
+  border: 1px solid #2e5c40; box-shadow: 0 4px 14px rgba(0,0,0,0.26);
+}
+.cadence-preview { max-width: 440px; border-radius: 17px; padding: 11px 16px; font-size: 15px; }
+.cadence-result { padding: 7px 9px; border-radius: 25px; spacing: 4px; }
+.cadence-control {
+  color: #e6ece8; border-radius: 17px; padding: 7px 10px;
+  background-color: #212522; font-size: 14px; font-weight: 500;
+}
+.cadence-control:hover { background-color: #2e3531; }
+.cadence-accept { background-color: #54e68e; color: #021b0d; }
+.cadence-accept:hover { background-color: #82f3ac; }
+.cadence-sheen.blue {
+  background-gradient-start: #375d98; background-gradient-end: #10223d;
+  border-color: #c2ddff; box-shadow: 0 0 19px 2px rgba(108,171,255,0.68);
+}
+.cadence-sheen.lilac {
+  background-gradient-start: #61479b; background-gradient-end: #302344;
+  border-color: #c0a2ff; box-shadow: 0 0 19px 2px rgba(192,162,255,0.58);
+}
+.cadence-sheen.mint {
+  background-gradient-start: #28665f; background-gradient-end: #1c2e40;
+  border-color: #73dec0; box-shadow: 0 0 19px 2px rgba(115,222,192,0.58);
+}
+.cadence-sheen.rose {
+  background-gradient-start: #894565; background-gradient-end: #3b263e;
+  border-color: #ff9eb6; box-shadow: 0 0 19px 2px rgba(255,158,182,0.58);
+}
+.cadence-sheen.amber {
+  background-gradient-start: #855629; background-gradient-end: #422c36;
+  border-color: #ffca77; box-shadow: 0 0 19px 2px rgba(255,202,119,0.58);
+}
+.cadence-panel-header:insensitive { color: inherit; }
+.cadence-panel-title { font-weight: bold; }
+.cadence-panel-status { font-size: 0.9em; padding-left: 24px; opacity: 0.8; }

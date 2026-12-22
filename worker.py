@@ -1,0 +1,242 @@
+"""Private stdin/stdout link to GNOME Shell. A single consumer preserves order."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+from queue import Queue
+import sys
+from threading import Thread
+from gi.repository import GLib
+
+import engine
+import gemini_live
+import preferences
+import websites
+import writing
+from audio import METER_MS, Recorder
+
+
+def send(kind, ident, **values):
+    print(json.dumps(dict(kind=kind, id=ident, **values)), flush=True)
+    return False
+
+
+def send_result(ident, text, heard, warning, edit):
+    send("result", ident, text=text, transcript=heard, warning=warning, edit=edit)
+    return False
+
+
+class Worker:
+    def __init__(self, recorder):
+        self.recorder = recorder
+        self.active = None
+        self.previewing = False
+        self.jobs = Queue()
+        self.sites = ThreadPoolExecutor(max_workers=2, thread_name_prefix="website")
+        self.loop = GLib.MainLoop()
+        Thread(target=self.consume, daemon=True).start()
+
+    def consume(self):
+        while True:
+            ident, audio, settings, prepared = self.jobs.get()
+            try:
+                provider = settings.get("provider", "local")
+                if provider != "local" and preferences.load()["provider"] != provider:
+                    provider = "local"
+                    if prepared:
+                        prepared.cancel()
+                        prepared = None
+                context = settings.get("context", {})
+                draft = context.get("text", "")
+                edit = bool(draft and context.get("edit"))
+                lookup = settings.pop("site_lookup", None)
+                host = lookup.result() if lookup else ""
+                style = writing.resolve(settings, context.get("appId", ""), host)
+                if "tone" in context:
+                    style["tone"] = context["tone"]
+                text, heard, warning = engine.process(
+                    audio, "edit" if edit else "quick", draft=draft if edit else "",
+                    language="auto" if settings["auto"] else "en", clean=settings["clean"],
+                    words=settings["words"], provider=provider, prepared=prepared,
+                    style=style,
+                    check_follow_up=bool(draft and not edit))
+                if draft and not edit and engine.follow_up(heard):
+                    text = engine.voice_revision(draft, heard, settings["words"])
+                    edit = True
+                # GNOME focus can stay on one window while Chrome changes sites.
+                if host and websites.lookup(context["pid"]) != host:
+                    warning = warning or "Website changed or unavailable. Check the destination before inserting."
+                GLib.idle_add(send_result, ident, text, heard, warning, edit)
+            except engine.EngineError as exc:
+                GLib.idle_add(lambda i=ident, msg=str(exc): send("error", i, message=msg))
+            except Exception:
+                GLib.idle_add(lambda i=ident: send("error", i, message="Dictation failed."))
+            finally:
+                del audio, prepared, settings
+                draft = context = text = heard = lookup = host = style = None
+                self.jobs.task_done()
+
+    def preview(self, ident, pcm, language):
+        try:
+            text = engine.transcribe(engine.wav_bytes(pcm), language)
+        except Exception:
+            # This optional preview must never interrupt final dictation.
+            text = ""
+        GLib.idle_add(self.show_preview, ident, text)
+
+    def show_preview(self, ident, text):
+        self.previewing = False
+        if self.active == ident and text:
+            send("preview", ident, text=text if len(text) <= 140 else "…" + text[-139:])
+        return False
+
+    def tone_scope(self):
+        if not self.settings.get("remember_tones"):
+            return None
+        app = self.settings["context"].get("appId", "")
+        if websites.is_browser(app):
+            # An unidentified tab must never turn a site choice into a browser-wide rule.
+            return "site" if self.site_host else None
+        return "app" if app.endswith(".desktop") else None
+
+    def show_status(self, ident):
+        if self.active != ident:
+            return False
+        settings = self.settings
+        context = settings["context"]
+        host = self.site_host
+        defaults = {"accent": preferences.DEFAULT_ACCENT, "border": True, "shimmer": True}
+        appearance = {k: settings.get(k, v) for k, v in defaults.items()}
+        # None means Chrome is still resolving. An empty host uses the app rule.
+        if (host is not None or context.get("tone")) and not context.get("edit"):
+            appearance["tone"] = context.get("tone") or writing.tone_label(settings, context.get("appId", ""), host)
+            if settings.get("clean", True):
+                appearance["tones"] = list(writing.TONES)
+                scope = self.tone_scope()
+                if scope:
+                    appearance["remember"] = scope
+        send("cloud", ident, provider=settings.get("provider", "local"), appearance=appearance)
+        return False
+
+    def site_ready(self, ident, host):
+        if self.active == ident:
+            self.site_host = host
+            self.show_status(ident)
+        return False
+
+    def tick(self):
+        if self.active is None:
+            return False
+        meter = self.recorder.meter
+        send("level", self.active, value=max(meter.visual[-2], meter.visual[-1]))
+        size = len(self.recorder.pcm)
+        if self.settings.get("provider") == "live":
+            self.prepared.feed(self.recorder.pcm)
+            interim = self.prepared.preview
+            if self.settings.get("preview") and interim and interim != self.last_preview:
+                self.last_preview = interim
+                send("preview", self.active, text=interim if len(interim) <= 140 else "…" + interim[-139:])
+        elif (self.settings.get("preview") and size >= self.next_preview and
+                not self.previewing and not self.jobs.unfinished_tasks and max(meter.levels) > .12):
+            self.next_preview = size + engine.RATE * 4
+            self.previewing = True
+            language = "auto" if self.settings["auto"] else "en"
+            pcm = bytes(self.recorder.pcm[-engine.RATE * 2 * 10:])
+            Thread(target=self.preview, args=(self.active, pcm, language), daemon=True).start()
+        if size >= engine.RATE * 2 * engine.MAX_SECONDS:
+            self.stop()
+        return self.active is not None
+
+    def stop(self, cancel=False, error=False):
+        ident, self.active = self.active, None
+        if ident is None:
+            return
+        GLib.source_remove(self.timer)
+        self.recorder.stop()
+        prepared, self.prepared = self.prepared, None
+        settings, self.settings = self.settings, None
+        self.site_host = None
+        if cancel or error or len(self.recorder.pcm) < engine.RATE:
+            if prepared:
+                prepared.cancel()
+            self.recorder.pcm.clear()
+            if error:
+                send("error", ident, message="Microphone unavailable. Check Ubuntu Sound settings.")
+            else:
+                send("discard", ident)
+            return
+        try:
+            audio = self.recorder.finish(prepared) if settings.get("provider") == "live" else self.recorder.finish()
+        except engine.EngineError as exc:
+            if prepared:
+                prepared.cancel()
+            send("error", ident, message=str(exc))
+            return
+        send("working", ident)
+        self.jobs.put((ident, audio, settings, prepared))
+
+    def command(self, line):
+        action, ident, *extra = line.split(maxsplit=2)
+        ident = int(ident)
+        if action == "start":
+            if self.active is not None:
+                self.stop(cancel=True)
+            self.settings = dict(preferences.load())
+            self.settings["context"] = json.loads(extra[0]) if extra else {}
+            self.next_preview = engine.RATE * 3
+            try:
+                self.recorder.start(lambda: self.stop(error=True), self.stop)
+            except engine.EngineError as exc:
+                send("error", ident, message=str(exc))
+                return
+            self.active = ident
+            context = self.settings["context"]
+            pid = websites.browser_pid(context)
+            if (pid and (self.settings.get("site_styles") or self.settings.get("remember_tones"))
+                    and self.settings.get("clean")
+                    and not context.get("edit")):
+                self.settings["site_lookup"] = self.sites.submit(websites.lookup, pid)
+            # Do not keep idle CLI sessions around behind a queue of older clips.
+            provider = self.settings.get("provider", "local")
+            if provider == "live":
+                self.last_preview = ""
+                self.prepared = gemini_live.LiveSession(self.settings, self.settings["context"].get("edit"))
+            else:
+                self.prepared = None if self.jobs.unfinished_tasks else engine.prepare(provider)
+            lookup = self.settings.get("site_lookup")
+            self.site_host = None if lookup else ""
+            self.show_status(ident)
+            if lookup:
+                # Use the same lookup as consume(), without waiting on the audio thread.
+                lookup.add_done_callback(lambda future: GLib.idle_add(self.site_ready, ident, future.result()))
+            self.timer = GLib.timeout_add(METER_MS, self.tick)
+        elif self.active == ident and action == "tone" and extra:
+            tone = json.loads(extra[0])
+            context = self.settings["context"]
+            if (isinstance(tone, str) and tone in writing.TONES and self.settings.get("clean", True)
+                    and not context.get("edit")):
+                context["tone"] = tone
+                if self.tone_scope():
+                    try:
+                        if not preferences.remember_tone(context["appId"], self.site_host, tone):
+                            self.settings["remember_tones"] = False
+                    except OSError:
+                        send("notice", ident, message="Could not save the tone. It applies to this recording only.")
+                self.show_status(ident)
+        elif self.active == ident and action in ("stop", "cancel"):
+            self.stop(cancel=action == "cancel")
+
+    def read(self):
+        for line in sys.stdin:
+            GLib.idle_add(self.command, line)
+            del line
+        GLib.idle_add(self.loop.quit)
+
+    def run(self):
+        Thread(target=self.read, daemon=True).start()
+        self.loop.run()
+        if self.active is not None and self.prepared:
+            self.prepared.cancel()
+        self.recorder.stop()
+
+
+if __name__ == "__main__":
+    Worker(Recorder()).run()

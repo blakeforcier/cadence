@@ -1,0 +1,6 @@
+<schemalist>
+  <schema id="org.gnome.shell.extensions.cadence" path="/org/gnome/shell/extensions/cadence/">
+    <key name="cadence-dictate" type="as"><default>['F10']</default></key>
+    <key name="cadence-cancel" type="as"><default>['Escape']</default></key>
+  </schema>
+</schemalist>

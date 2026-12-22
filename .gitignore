@@ -1,0 +1,17 @@
+.runtime/
+__pycache__/
+*.pyc
+gschemas.compiled
+.venv/
+.env
+.env.*
+!.env.example
+google-cloud/
+application_default_credentials.json
+client_secret*.json
+credentials.json
+*.pem
+*.key
+*.wav
+*.pcm
+*.log

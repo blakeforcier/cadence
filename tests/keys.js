@@ -1,0 +1,165 @@
+        // Test-only code inserted into a disposable GNOME session.
+        const later = (ms, callback) => GLib.timeout_add(0, ms, () => {
+            callback();
+            return GLib.SOURCE_REMOVE;
+        });
+        const key = (symbol, pressed) => this._keyboard.notify_keyval(GLib.get_monotonic_time(),
+            symbol, pressed ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
+        const tap = symbol => {
+            key(symbol, true);
+            later(80, () => key(symbol, false));
+        };
+        const updated = false;
+        const handle = this._message.bind(this);
+        let peak = 0;
+        let maxExpansion = 0;
+        let verified = false;
+        this._message = msg => {
+            handle(msg);
+            const glow = this._glow;
+            if (GLib.getenv('CADENCE_TEST_LIVE') && msg.id === 2 && msg.kind === 'preview' &&
+                glow.preview.visible && glow.preview.text === 'Live sample' &&
+                glow.tone.visible && glow.tone.reactive &&
+                glow.toneIcon.gicon?.get_file?.().get_basename() === 'tone-as-spoken.svg' &&
+                glow.icon.gicon?.get_file?.().get_basename() === 'gemini-live.svg' &&
+                glow.icon.opacity === 255 && glow.icon.accessible_name === 'Gemini Live' &&
+                /^\d+:\d{2}$/.test(glow.caption.text))
+                console.log('Cadence streaming preview verified');
+            if (GLib.getenv('CADENCE_TEST_ANTIGRAVITY') && msg.kind === 'level' &&
+                this._active === msg.id && msg.id === 2 && !this._marked) {
+                this._marked = true;
+                if (!updated)
+                    GLib.file_set_contents(GLib.build_filenamev([GLib.get_home_dir(), 'recording']), '1');
+                else if (glow.testVersion === 2)
+                    console.log('Cadence live update verified');
+            }
+            if (!glow || verified || msg.kind !== 'level' || this._active !== msg.id)
+                return;
+            const opacity = glow.sheen.opacity;
+            peak = Math.max(peak, opacity);
+            const expansion = glow.sheen.height * (glow.sheen.scale_y - 1);
+            maxExpansion = Math.max(maxExpansion, expansion);
+            if (GLib.getenv('CADENCE_TEST_GEMINI') && glow.level > 0.25 && !peak && !maxExpansion &&
+                !glow.rim.visible && glow.pill.style.includes('#73dec0') && glow.caption.text.includes('Gemini')) {
+                verified = true;
+                console.log('Cadence custom overlay verified');
+            }
+            const logo = !GLib.getenv('CADENCE_TEST_ANTIGRAVITY') ||
+                (glow.icon.gicon?.get_file?.().get_basename() === 'antigravity.png' &&
+                    !glow.caption.text.includes('Antigravity'));
+            if (logo && glow.icon.opacity === 255 &&
+                glow.pill.style.includes('#54e68e') && glow.rim.style.includes('#54e68e') &&
+                peak > 55 && peak - opacity > 12 && maxExpansion > 2 && maxExpansion <= 12.01 &&
+                maxExpansion - expansion > 0.5 && glow.caption.text.includes(':')) {
+                verified = true;
+                console.log('Cadence shimmer verified');
+            }
+        };
+        later(1500, () => Main.overview.hide());
+        if (GLib.getenv('CADENCE_TEST_TONE')) {
+            const pointer = global.stage.context.get_backend().get_default_seat()
+                .create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+            // Move off the virtual display's hot corner before hiding the overview.
+            later(800, () => pointer.notify_absolute_motion(GLib.get_monotonic_time(), 550, 300));
+            const click = actor => {
+                const [x, y] = actor.get_transformed_position();
+                const [w, h] = actor.get_transformed_size();
+                pointer.notify_absolute_motion(GLib.get_monotonic_time(), x + w / 2, y + h / 2);
+                later(60, () => pointer.notify_button(GLib.get_monotonic_time(), 1, Clutter.ButtonState.PRESSED));
+                later(130, () => pointer.notify_button(GLib.get_monotonic_time(), 1, Clutter.ButtonState.RELEASED));
+            };
+            later(2500, () => tap(Clutter.KEY_F10));
+            later(3000, () => click(this._glow.tone));
+            later(3550, () => {
+                if (this._glow.toneMenu.visible && !Main.overview.visible)
+                    console.log('Cadence first tone click verified');
+                tap(Clutter.KEY_Escape);
+            });
+            later(3870, () => {
+                if (this._active && !this._glow.toneMenu.visible)
+                    console.log('Cadence dismissed tone menu');
+                click(this._glow.tone);
+            });
+            later(4870, () => {
+                const glow = this._glow;
+                if (glow.appearance.remember === 'app' && glow.options.size === 6 && glow.options.get('As spoken').checked &&
+                    glow.preview.visible && glow.preview.text === 'Live sample' &&
+                    glow.preview.get_transformed_position()[1] + glow.preview.height <= glow.toneMenu.get_transformed_position()[1])
+                    console.log('Cadence tone choices verified');
+                click(glow.options.get('Personal'));
+            });
+            later(5600, () => {
+                const glow = this._glow;
+                if (!glow.toneMenu.visible && glow.toneIcon.gicon.get_file().get_basename() === 'tone-personal.svg' &&
+                    glow.caption.text.startsWith('0:03') && !this._jobs.get(this._active).moved)
+                    console.log('Cadence live tone change verified');
+                click(glow.accept);
+            });
+            return;
+        }
+        if (GLib.getenv('CADENCE_TEST_SITES')) {
+            const choose = name => {
+                tap(Clutter.KEY_F10);
+                later(1100, () => {
+                    const glow = this._glow;
+                    if (glow.appearance.tone === 'As spoken' && glow.appearance.remember === 'site') {
+                        glow.openTones();
+                        glow.options.get(name).emit('clicked', 1);
+                    }
+                });
+                later(1450, () => tap(Clutter.KEY_Escape));
+            };
+            const record = expected => {
+                const win = global.display.focus_window;
+                console.log('Site target', win.get_pid(), Shell.WindowTracker.get_default().get_window_app(win)?.get_id());
+                key(Clutter.KEY_F10, true);
+                later(1400, () => {
+                    const glow = this._glow;
+                    if (glow?.tone.visible && glow.appearance.remember === 'site' &&
+                        glow.toneIcon.gicon?.get_file?.().get_basename() === `tone-${expected.toLowerCase()}.svg` && glow.caption.text === '0:01')
+                        console.log('Cadence recording tone verified', expected);
+                });
+                later(2100, () => key(Clutter.KEY_F10, false));
+            };
+            later(3500, () => choose('Formal'));
+            later(5500, () => record('Formal'));
+            later(8600, () => {
+                key(Clutter.KEY_Control_L, true);
+                tap(Clutter.KEY_Tab);
+                later(140, () => key(Clutter.KEY_Control_L, false));
+            });
+            later(9600, () => choose('Personal'));
+            later(11600, () => record('Personal'));
+            return;
+        }
+        if (GLib.getenv('CADENCE_TEST_GEMINI')) {
+            const panel = Main.panel.statusArea.cadence;
+            const open = () => panel.menu.open();
+            const click = title => {
+                const item = panel.menu._getMenuItems().find(i => i.visible && i.label?.text === title);
+                if (!item || !panel.menu.isOpen)
+                    throw new Error(`Missing top-bar action ${title}`);
+                item.activate(null);
+            };
+            later(2200, open);
+            later(2500, () => click('Start Dictation'));
+            later(3100, open);
+            later(3400, () => click('Cancel Recording'));
+            later(3800, () => {
+                if (!this._active && !this._jobs.size && panel.accessible_name.includes('Ready'))
+                    console.log('Cadence panel cancellation verified');
+                open();
+            });
+            later(4100, () => click('Start Dictation'));
+            later(6100, open);
+            later(6400, () => {
+                if (this._active === 2 && panel.accessible_name.includes('Listening'))
+                    console.log('Cadence panel recording verified');
+                click('Finish Dictation');
+            });
+        } else {
+            later(2600, () => tap(Clutter.KEY_F10));
+            later(3300, () => tap(Clutter.KEY_Escape));
+            later(3900, () => key(Clutter.KEY_F10, true));
+            later(6400, () => key(Clutter.KEY_F10, false));
+        }

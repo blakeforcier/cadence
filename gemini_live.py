@@ -1,0 +1,272 @@
+"""Direct Gemini Transcribe Live over Google Cloud's OAuth WebSocket API."""
+import base64
+from concurrent.futures import Future
+import json
+import os
+from pathlib import Path
+from queue import Empty, Queue
+import re
+import subprocess
+import sys
+from threading import Event, Lock, Thread
+import time
+
+from gi.repository import GLib
+
+import preferences
+
+RUNTIME = Path(__file__).resolve().parent / ".runtime"
+PROFILE = Path(GLib.get_user_config_dir()) / "cadence-dictation/google-cloud"
+ADC = PROFILE / "application_default_credentials.json"
+MODEL = "gemini-transcribe-live-1"
+CHUNK = 2560  # 80 ms at 16 kHz, 16-bit mono
+SIGN_IN = "Sign in to Google Cloud in Cadence Settings → Processing."
+ACCESS = "Check the project ID, billing, aiplatform.googleapis.com and your project permissions."
+FAILED = "Gemini Live could not finish the stream."
+_token_lock = Lock()
+_cached = None
+
+
+class LiveError(Exception):
+    """Only safe messages reach the editor and GNOME."""
+
+
+def gcloud(action, *args, stop=None):
+    # Keep Cadence's ADC entirely separate from the user's usual CLI profile.
+    PROFILE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("CLOUDSDK_", "GOOGLE_", "GEMINI_"))}
+    env.update(CLOUDSDK_CONFIG=str(PROFILE), CLOUDSDK_CORE_DISABLE_USAGE_REPORTING="1",
+               CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK="1")
+    cli = RUNTIME / "google-cloud-sdk/bin/gcloud"
+    cmd = [str(cli), "auth", "application-default", action, "--quiet", *args]
+    try:
+        with subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL) as proc:
+            deadline = time.monotonic() + (240 if action == "login" else 15)
+            while True:
+                if (stop and stop.is_set()) or time.monotonic() >= deadline:
+                    proc.kill()
+                    proc.communicate()
+                    raise LiveError("Google authorization canceled or timed out.")
+                try:
+                    output, _ = proc.communicate(timeout=.25)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+            if proc.returncode:
+                raise LiveError("Google authorization failed. Check your connection and sign in again.")
+            return output.decode().strip()
+    except FileNotFoundError:
+        raise LiveError("Install Gemini Live support with install-live.sh.") from None
+    except OSError:
+        raise LiveError("Could not launch Google Cloud sign-in.") from None
+
+
+def authorize(stop):
+    gcloud("login", "--disable-quota-project", "--scopes=https://www.googleapis.com/auth/cloud-platform",
+           stop=stop)
+    if not ADC.is_file():
+        raise LiveError(SIGN_IN)
+
+
+def disconnect():
+    global _cached
+    if ADC.is_file():
+        gcloud("revoke")
+    _cached = None
+
+
+def token():
+    global _cached
+    with _token_lock:
+        try:
+            stamp = ADC.stat().st_mtime_ns
+        except OSError:
+            raise LiveError(SIGN_IN) from None
+        if _cached and _cached[0] == stamp and _cached[1] > time.monotonic():
+            return _cached[2]
+        value = gcloud("print-access-token")
+        if not value or any(c.isspace() for c in value):
+            raise LiveError(SIGN_IN)
+        _cached = stamp, time.monotonic() + 2700, value
+        return value
+
+
+def project_id(value):
+    if not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", value):
+        raise LiveError("Enter a Google Cloud project ID, such as cadence-123456.")
+    return value
+
+
+def setup(project, region, smart, auto, words):
+    project_id(project)
+    if region not in ("us", "eu"):
+        raise LiveError("Choose US or EU for Gemini Live.")
+    transcription = {"mode": "SMART" if smart else "VERBATIM",
+                     "languageCodes": [] if auto else ["en-US"]}
+    vocabulary = [term.strip() for term in words[:800].split(",") if term.strip()]
+    if vocabulary:
+        transcription["customVocabulary"] = vocabulary
+    return {"setup": {
+        "model": f"projects/{project}/locations/{region}/publishers/google/models/{MODEL}",
+        "generationConfig": {"responseModalities": ["TEXT"]},
+        "realtimeInputConfig": {"automaticActivityDetection": {"disabled": True}},
+        "inputAudioTranscription": transcription,
+    }}
+
+
+def connect(project, region):
+    packages = str(RUNTIME / "usr/lib/python3/dist-packages")
+    if packages not in sys.path:
+        sys.path.append(packages)
+    try:
+        from websockets.sync.client import connect as open_socket
+        from websockets.exceptions import InvalidStatus
+    except ImportError:
+        raise LiveError("Install Gemini Live support with install-live.sh.") from None
+    if region not in ("us", "eu"):
+        raise LiveError("Unsupported Gemini Live region.")
+    url = (f"wss://aiplatform.{region}.rep.googleapis.com"
+           "/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent")
+    headers = {"Authorization": "Bearer " + token(), "x-goog-user-project": project_id(project)}
+    try:
+        return open_socket(url, additional_headers=headers, open_timeout=10, close_timeout=1,
+                           compression=None, max_size=1024 * 1024)
+    except InvalidStatus as exc:
+        raise LiveError(SIGN_IN if exc.response.status_code == 401 else ACCESS) from None
+
+
+def receive(ws, timeout):
+    event = json.loads(ws.recv(timeout=timeout))
+    if "error" in event:
+        code = event["error"].get("code")
+        if code == 429:
+            raise LiveError("Gemini Live quota reached.")
+        raise LiveError(SIGN_IN if code == 401 else ACCESS)
+    return event
+
+
+def handshake(ws, config):
+    ws.send(json.dumps(config))
+    if "setupComplete" not in receive(ws, 10):
+        raise LiveError(ACCESS)
+
+
+def verify(project, region):
+    # No microphone, vocabulary or draft is needed for an authorization check.
+    config = setup(project, region, True, False, "")
+    try:
+        with connect(project, region) as ws:
+            handshake(ws, config)
+    except LiveError:
+        raise
+    except Exception:
+        raise LiveError("Could not open Gemini Live. " + ACCESS) from None
+
+
+class LiveSession:
+    """One manual turn per recording. The audio owner feeds it from the GTK timer."""
+    def __init__(self, settings, edit):
+        self.project = settings.get("live_project", "")
+        self.region = settings.get("live_region", "us")
+        self.smart = settings["clean"] and not edit
+        self.auto = settings["auto"]
+        self.words = settings["words"]
+        self.preview = ""
+        self.chunks = Queue()
+        self.position = 0
+        self.canceled = Event()
+        self.result = Future()
+        Thread(target=self._run, daemon=True).start()
+
+    def feed(self, pcm, final=False):
+        if self.canceled.is_set() or self.result.done():
+            return
+        # Accidental taps below the app's existing half-second minimum stay local.
+        size = len(pcm)
+        if size < 16000 and not final:
+            return
+        while size - self.position >= CHUNK or (final and self.position < size):
+            end = min(size, self.position + CHUNK)
+            self.chunks.put(bytes(pcm[self.position:end]))
+            self.position = end
+        if final:
+            self.chunks.put(None)
+
+    def cancel(self):
+        self.canceled.set()
+        self.preview = ""
+
+    def _selected(self):
+        prefs = preferences.load()
+        return (prefs["provider"] == "live" and prefs.get("live_project") == self.project and
+                prefs.get("live_region", "us") == self.region)
+
+    def _run(self):
+        try:
+            config = setup(self.project, self.region, self.smart, self.auto, self.words)
+            with connect(self.project, self.region) as ws:
+                if self.canceled.is_set() or not self._selected():
+                    raise LiveError("Gemini Live canceled.")
+                handshake(ws, config)
+                self.result.set_result(self._stream(ws))
+        except Exception as exc:
+            if not self.result.done():
+                self.result.set_exception(LiveError(str(exc) if isinstance(exc, LiveError) else FAILED))
+
+    def _stream(self, ws):
+        def send(item):
+            ws.send(json.dumps({"realtimeInput": item}))
+
+        if self.canceled.is_set():
+            raise LiveError("Gemini Live canceled.")
+        send({"activityStart": {}})
+        deadline = None
+        text = ""
+        while not self.canceled.is_set():
+            if deadline is None:
+                try:
+                    chunk = self.chunks.get(timeout=.025)
+                except Empty:
+                    pass
+                else:
+                    if not self._selected() or self.canceled.is_set():
+                        raise LiveError("Gemini Live stopped because the provider changed.")
+                    if chunk is None:
+                        send({"activityEnd": {}})
+                        deadline = time.monotonic() + 15
+                    else:
+                        send({"audio": {"data": base64.b64encode(chunk).decode("ascii"),
+                                        "mimeType": "audio/pcm;rate=16000"}})
+            elif time.monotonic() >= deadline:
+                raise LiveError(FAILED)
+            try:
+                event = receive(ws, .1 if deadline else 0)
+            except TimeoutError:
+                continue
+            content = event.get("serverContent", {})
+            interim = content.get("interimInputTranscription", {}).get("text")
+            if interim:
+                self.preview = interim
+            if "inputTranscription" in content:
+                final = content["inputTranscription"].get("text", "")
+                # SMART returns a cumulative replacement, VERBATIM emits segments.
+                text = final if self.smart else text + final
+                self.preview = text
+                if deadline and text.strip() and (self.smart or content["inputTranscription"].get("finished")):
+                    return text.strip()
+            if deadline and (content.get("turnComplete") or content.get("generationComplete")) and text:
+                return text.strip()
+        raise LiveError("Gemini Live canceled.")
+
+    def dictate(self, *_):
+        try:
+            text = self.result.result(timeout=35)
+        except TimeoutError:
+            self.cancel()
+            raise LiveError(FAILED) from None
+        if not text or any(ord(c) < 32 and c not in "\n\t" for c in text):
+            raise LiveError("Gemini Live returned no usable transcript.")
+        # Never pass speculative interim captions off as a verbatim transcript.
+        return text, text
