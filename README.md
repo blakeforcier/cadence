@@ -1,22 +1,20 @@
 # Cadence
 
-Voice dictation and editing for Ubuntu 26.04 LTS on x86-64. This is an independent GTK 4 application inspired by [Google Rambler](https://support.google.com/googlebook/answer/18429213?hl=en-IN). The default on-device mode uses Whisper and Qwen without an account or API key. Choose Gemini Live for streaming with Google Cloud OAuth, Antigravity for finished recordings with your Antigravity sign-in, or the Gemini API with a key.
+Hold **F10** to dictate at your cursor, or tap once to start and again to finish. Cadence can clean up speech, edit selected text and remember a different writing style for each app or Chrome website. It runs on your computer by default, without an account or API key.
 
-## Quick start
+### [Download Cadence Setup for Ubuntu 26.04 LTS →](https://github.com/blakeforcier/cadence/releases/download/v0.1.0/cadence-setup_0.1.0_amd64.deb)
 
-On Ubuntu 26.04 with GNOME Shell 50, check the [prerequisites](#install-or-update) first. The first install downloads about 3.1 GB. Run these commands as your regular desktop user.
+**Requirements** · Ubuntu 26.04 LTS with GNOME 50, an Intel or AMD 64-bit processor, internet for setup and 5 GB free.
 
-```sh
-git clone https://github.com/blakeforcier/cadence.git
-cd cadence
-./install.sh
-```
+1. Open the downloaded `.deb` with **App Center** and click **Install**.
+2. Press the **Super** key, search for **Cadence Setup**, open it and click **Install Cadence**. Setup downloads about 3.4 GB and checks the model files. You can resume interrupted model downloads.
+3. Click **Open Cadence** to try the editor. **Sign out of Ubuntu and back in once** to activate F10 and the top-bar icon. You can close the editor and still use F10.
 
-Open **Cadence** from Applications to try the editor or choose a writing style. For dictation in other apps, follow the first-login steps below.
+If the file opens in Archive Manager, right-click it and choose **Open With → App Center**. Alternatively, run `sudo apt install ~/Downloads/cadence-setup_0.1.0_amd64.deb` and continue with step 2. The [release page](https://github.com/blakeforcier/cadence/releases/tag/v0.1.0) includes a SHA-256 checksum.
+
+Cadence is an independent GTK 4 app inspired by [Google Rambler](https://support.google.com/googlebook/answer/18429213?hl=en-IN) and [Michler Labs’ desktop dictation app](https://michlerlabs.com/posts/rambler). It uses Whisper and Qwen locally. Setup includes Google Cloud CLI for optional Gemini Live support. [Cloud processing](#choose-how-cadence-processes-recordings) stays off until you enable it.
 
 ## Dictate at the cursor
-
-On first install or migration to live updates, **sign out of Ubuntu and back in once** so GNOME Shell 50 can load the Cadence Dictation extension. The editor does not need to be open. This workflow is inspired by [Michler Labs’ desktop dictation app](https://michlerlabs.com/posts/rambler).
 
 1. Put the cursor in a text field. Hold **F10**, speak, then release. For hands-free recording, tap **F10** once to start and again to finish.
 2. By default, a steady emerald green edge marks recording. The glow around the timer gently expands as you speak and fades during pauses. It adapts to your input level without changing the recorded audio. Click ✓ to finish or × to cancel. The timer changes to “Writing…” during processing. Red signals an error. **Esc** cancels while recording. Clips shorter than half a second are discarded.
@@ -131,13 +129,23 @@ For a separate copy-only workflow, turn on **Clipboard shortcut** in **Settings 
 
 ## Install or update
 
+**Using the Ubuntu package** · Install the latest [Cadence Setup release](https://github.com/blakeforcier/cadence/releases/latest), close the editor after saving your draft, then run **Cadence Setup → Update**. Each desktop account runs setup separately. Existing models are verified and reused. The package installs the setup app and its dependencies. The setup app installs Cadence in your home folder.
+
+**From source** · Install the prerequisites below and run the following as your regular desktop user.
+
+```sh
+git clone https://github.com/blakeforcier/cadence.git
+cd cadence
+./install.sh
+```
+
 For routine changes run `./update.py` from this checkout. This local command installs the editor and publishes the F10 overlay, styles, icons and Python helper together. It needs no network connection or model downloads. Once the GNOME loader is active, it picks up each update automatically. In-progress recordings, text insertion and review cards finish first. If the editor is open, save any drafts you need and reopen it to pick up editor changes.
 
 The first upgrade from the original extension needs one sign-out and sign-in. Future changes to the small GNOME entry point, extension metadata or settings schema may also need a new session because [GNOME caches extension code](https://gjs.guide/extensions/development/debugging.html#reloading-extensions).
 
 For an existing installation without Live dependencies, run `./install-live.sh` followed by `./update.py`. The full installer includes the private copy of Google Cloud CLI and the Python WebSocket client. No global CLI profile or shell configuration changes are required.
 
-For a full install or to refresh local dependencies, run `./install.sh` in the project directory as your normal user. First install downloads about 3.1 GB. The script extracts Ubuntu packages into `.runtime`, checks the model hashes and installs a standalone copy under `~/.local/share/cadence-dictation` with an Applications launcher. The model files are hard-linked when possible. The installed app works offline and can run after the source directory is removed.
+For a full install or to refresh local dependencies, run `./install.sh` in the project directory as your normal user. First install downloads about 3.4 GB. The script extracts Ubuntu packages into `.runtime`, checks the model hashes and installs a standalone copy under `~/.local/share/cadence-dictation` with an Applications launcher. The model files are hard-linked when possible. The installed app works offline and can run after the source directory is removed.
 
 The installer expects the Ubuntu Universe repository, GCC, curl, GTK 4, GStreamer and Python GObject bindings. For a minimal desktop missing dependencies, install the prerequisites first.
 
@@ -147,7 +155,9 @@ sudo apt install gcc libc6-dev gir1.2-atspi-2.0 gir1.2-secret-1 gnome-keyring cu
 
 After installation run `./cadence.py` from the checkout for development. Use `CADENCE_CPU=1 ./cadence.py` to force CPU inference with the app closed. By default the inference tools try Vulkan and retry failed runs on CPU. They exit after each task. No local server runs between recordings.
 
-Sign out of Gemini Live before uninstalling to revoke the Google authorization. If you saved an API key, select **Forget key** before uninstalling to remove it from the login keyring. To uninstall, close the app and run `./uninstall.sh`. This removes the installed app, its launcher, preferences, Cadence shortcut and GNOME extension. The project's ignored `.runtime` directory still contains the model cache. Remove that directory when you no longer need the development copy.
+### Uninstall
+
+Sign out of Gemini Live to revoke its Google authorization. If you saved an API key, select **Forget key** to remove it from the login keyring. Save your drafts and close the app. Run `/usr/lib/cadence-setup/uninstall.sh` as your regular desktop user, or `./uninstall.sh` from the source checkout. This removes your installed app, models, launcher, preferences, shortcut and GNOME extension. Then remove **Cadence Setup** in App Center if installed. Removing only the package leaves your per-user installation in place. A source checkout keeps its own ignored `.runtime` cache.
 
 ## Tests
 

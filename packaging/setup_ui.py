@@ -10,6 +10,7 @@ from threading import Thread
 
 import gi
 gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
 SOURCE = Path(__file__).resolve().parent
@@ -69,7 +70,7 @@ class Setup(Gtk.Application):
             .setup .primary {background: #54e68e; color: #032710; font-weight: bold;
                              border: none; box-shadow: none; text-shadow: none; padding: 10px 25px;}
             .setup .primary:hover {background: #86f7b3;}
-            .setup progressbar progress {background: #54e68e; border: 0;}
+            .setup progressbar progress {background: #54e68e; border: 0; min-width: 3px;}
         """)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, 800)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, margin_start=32,
@@ -137,6 +138,7 @@ class Setup(Gtk.Application):
             return
         self.running, self.cancelled = True, False
         self.stage = STAGES[0]
+        self.progress.set_fraction(0)
         self.progress.set_visible(True)
         self.action.set_label("Cancel")
         self.tick()
