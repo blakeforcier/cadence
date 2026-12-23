@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=0.2.0~preview2
-out="dist/cadence-setup_${version}_amd64.deb"
+out="dist/cadence-setup_${version/\~/.}_amd64.deb"
 [[ $(dpkg --print-architecture) == amd64 ]] || { echo "Build on Ubuntu amd64." >&2; exit 1; }
 export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 umask 022

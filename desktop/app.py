@@ -127,6 +127,7 @@ class Cadence(QWidget):
         self.mods.addItems(["Function key", *hotkeys.combinations(sys.platform), "Off"])
         self.key = QComboBox()
         self.apply_key = QPushButton("Apply")
+        self.apply_key.setToolTip("Save this shortcut on this computer")
         self.mods.currentIndexChanged.connect(self.key_options)
         self.apply_key.clicked.connect(self.change_key)
         keys.addWidget(QLabel("Shortcut"))
@@ -213,7 +214,7 @@ class Cadence(QWidget):
         self.auto_updates.setChecked(self.settings.value("updates", True, type=bool))
         self.auto_updates.toggled.connect(self.update_preference)
         self.check = QPushButton("Check now")
-        self.check.clicked.connect(lambda: self.check_updates(True))
+        self.check.clicked.connect(self.check_or_restart)
         self.checked.connect(self.update_complete)
         controls = QHBoxLayout()
         controls.addWidget(self.auto_updates)
@@ -231,6 +232,17 @@ class Cadence(QWidget):
         self.settings.setValue("updates", enabled)
         if not enabled:
             self.stop_updates.set()
+
+    def check_or_restart(self):
+        if not self.update_waiting:
+            self.check_updates(True)
+        elif self.busy or self.recording or self.gesture.down is not None:
+            self.status.setText("Finish dictation or sign-in before restarting.")
+        elif self.draft.toPlainText():
+            self.status.setText("Save and clear your draft to restart Cadence.")
+        else:
+            self.relaunch = True
+            QApplication.quit()
 
     def check_updates(self, manual=False):
         if not manual and not self.auto_updates.isChecked():
@@ -259,14 +271,13 @@ class Cadence(QWidget):
         self.check.setText(message)
         if message == "Ready to update":
             self.update_waiting = True
-            self.check.setText("Update on restart")
-            self.check.setEnabled(False)
+            self.check.setText("Restart to update")
             self.apply_when_idle()
         else:
             QTimer.singleShot(8000, self.reset_check)
 
     def reset_check(self):
-        if self.check.isEnabled():
+        if self.check.isEnabled() and not self.update_waiting:
             self.check.setText("Check now")
 
     def apply_when_idle(self):

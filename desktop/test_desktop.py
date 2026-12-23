@@ -104,6 +104,19 @@ class WindowTests(unittest.TestCase):
         self.window.apply_when_idle()
         self.assertFalse(self.window.relaunch)
 
+    def test_staged_update_manual_restart(self):
+        self.window.show()
+        with patch.object(app.QApplication, "quit") as quit_app:
+            self.window.update_complete("Ready to update")
+            self.window.reset_check()
+            self.assertEqual(self.window.check.text(), "Restart to update")
+            self.window.draft.setPlainText("Unsaved")
+            self.window.check.click()
+            quit_app.assert_not_called()
+            self.window.draft.clear()
+            self.window.check.click()
+            quit_app.assert_called_once()
+
     def test_default_and_overlay(self):
         self.assertEqual(self.window.provider.currentIndex(), 0)
         with patch.object(speech, "Recording") as mic:

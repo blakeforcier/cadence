@@ -323,6 +323,10 @@ class DesktopTest(unittest.TestCase):
         if keys:
             dialog.key_selector.set_selected(1)
             self.assertEqual(keys.get_strv(shortcuts.HOTKEY), ["F7"])
+            model = dialog.key_selector.get_model()
+            index = next(i for i in range(model.get_n_items()) if model.get_string(i) == "Ctrl+Shift+D")
+            dialog.key_selector.set_selected(index)
+            self.assertEqual(keys.get_strv(shortcuts.HOTKEY), ["<Control><Shift>d"])
             dialog.key_selector.set_selected(0)
         dialog.switches["quick"].set_active(True)
         self.assertTrue(shortcuts.enabled())

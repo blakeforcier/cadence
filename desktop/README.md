@@ -14,7 +14,7 @@ These are test builds for Windows x64 and macOS 14 or later. Each archive includ
 
 Use **Shortcut** to choose a function key or a combination such as **Ctrl+Shift+D** on Windows or **Ctrl+Option+D** on Mac. Click **Apply**. **Off** frees the key. If a new combination is unavailable, Cadence keeps the previous shortcut. macOS letter shortcuts use US physical key positions.
 
-Preview 2 is the first version with automatic updates. Quit the old app from the tray or menu bar before replacing the whole app or extracted folder. The app checks GitHub on launch and every 30 minutes while running. Choose **Check now** to check immediately. Uncheck **Automatic updates** to stop background checks. App updates are verified and saved locally. They load the next time Cadence starts. Cadence can restart automatically while hidden and idle with an empty draft. An open editor or a nonempty draft delays the change until a restart. Native runtime, launcher and model upgrades need a new download.
+Preview 2 is the first version with automatic updates. Quit the old app from the tray or menu bar before replacing the whole app or extracted folder. The app checks GitHub on launch and every 30 minutes while running. Choose **Check now** to check immediately. Uncheck **Automatic updates** to stop background checks. App updates are verified and saved locally. They load the next time Cadence starts. Cadence can restart automatically while hidden and idle with an empty draft. An open editor or a nonempty draft delays the change until a restart. After the first automatic update, you can also click **Restart to update** with an empty draft. Native runtime, launcher and model upgrades need a new download.
 
 ## Try dictation
 

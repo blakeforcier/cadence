@@ -4,7 +4,7 @@
   <p><strong>Voice dictation for Ubuntu, right where you type.</strong><br>
   Hold <kbd>F10</kbd> to talk, or tap to start and stop. Works offline after setup.</p>
   <p>
-    <a href="https://github.com/blakeforcier/cadence/releases/download/v0.2.0-preview.2/cadence-setup_0.2.0~preview2_amd64.deb"><strong>Download for Ubuntu 26.04 LTS ↓</strong></a>
+    <a href="https://github.com/blakeforcier/cadence/releases/download/v0.2.0-preview.2/cadence-setup_0.2.0.preview2_amd64.deb"><strong>Download for Ubuntu 26.04 LTS ↓</strong></a>
     &nbsp; · &nbsp; <a href="#install-on-ubuntu">Install</a>
     &nbsp; · &nbsp; <a href="#see-cadence-in-action">More demos</a>
     &nbsp; · &nbsp; <a href="#limits-and-privacy">Privacy</a>
@@ -26,11 +26,11 @@ Cadence keeps Friday. Choose <strong>Full transcript</strong> to see both dates.
 
 **Requirements** · Ubuntu 26.04 LTS with GNOME 50, an Intel or AMD 64-bit processor, internet for setup and 5 GB free.
 
-1. [Download Cadence Setup](https://github.com/blakeforcier/cadence/releases/download/v0.2.0-preview.2/cadence-setup_0.2.0~preview2_amd64.deb), open the `.deb` with **App Center** and click **Install**.
+1. [Download Cadence Setup](https://github.com/blakeforcier/cadence/releases/download/v0.2.0-preview.2/cadence-setup_0.2.0.preview2_amd64.deb), open the `.deb` with **App Center** and click **Install**.
 2. Press the **Super** key, search for **Cadence Setup**, open it and click **Install Cadence**. Setup downloads about 3.4 GB and checks the model files. You can resume interrupted model downloads.
 3. Click **Open Cadence** to try the editor. **Sign out of Ubuntu and back in once** to activate F10 and the top-bar icon. You can close the editor and still use F10.
 
-If the file opens in Archive Manager, right-click it and choose **Open With → App Center**. Alternatively, run `sudo apt install ~/Downloads/cadence-setup_0.2.0~preview2_amd64.deb` and continue with step 2. The [release page](https://github.com/blakeforcier/cadence/releases/tag/v0.2.0-preview.2) includes a SHA-256 checksum.
+If the file opens in Archive Manager, right-click it and choose **Open With → App Center**. Alternatively, run `sudo apt install ~/Downloads/cadence-setup_0.2.0.preview2_amd64.deb` and continue with step 2. The [release page](https://github.com/blakeforcier/cadence/releases/tag/v0.2.0-preview.2) includes a SHA-256 checksum.
 
 Cadence is an independent GTK 4 app inspired by [Google Rambler](https://support.google.com/googlebook/answer/18429213?hl=en-IN) and [Michler Labs’ desktop dictation app](https://michlerlabs.com/posts/rambler). It uses Whisper and Qwen locally. Setup includes Google Cloud CLI for optional Gemini Live support. [Cloud processing](#choose-how-cadence-processes-recordings) stays off until you enable it.
 
