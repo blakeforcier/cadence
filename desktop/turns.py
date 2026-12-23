@@ -62,7 +62,7 @@ class Turns:
 
     def escape_turn(self):
         if self.recording:
-            if self.overlay.options[0].isVisible():
+            if self.overlay.chooser.isVisible():
                 self.overlay.menu(False)
             else:
                 self.stop(True)
@@ -234,8 +234,7 @@ class Turns:
                 self.preview_running = True
                 pcm, turn, opts = bytes(rec.pcm[-320000:]), self.turn, self.turn_data
                 worker(self.caption_ready, lambda: (turn, self.model.local(pcm, opts["auto"], opts["words"])))
-        mode = {"local": "Local", "live": "Live", "antigravity": "AG", "gemini": "Gemini"}[self.turn_data["provider"]]
-        self.overlay.display(f"{mode}  {int(elapsed)//60}:{int(elapsed)%60:02}", level, self.caption)
+        self.overlay.display(f"{int(elapsed)//60}:{int(elapsed)%60:02}", level, self.caption)
         if elapsed >= speech.LIMIT or not rec.stream.active:
             self.stop()
 

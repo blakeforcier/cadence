@@ -90,6 +90,7 @@ def build(name, folder):
     sys.path.insert(0, str(ROOT))
     import updates
     for relative in updates.COMPONENTS:
+        (app / relative).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / relative, app / relative)
     shutil.copy2(MODEL, code)
     shutil.copytree(HERE / "licenses", resources / "licenses")

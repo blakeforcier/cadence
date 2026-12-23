@@ -251,6 +251,70 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(w.options.nav.currentItem().text(), name)
             w.options.hide()
 
+    def test_shortcut_modes_use_event_times(self):
+        w = self.window
+        self.native.target.return_value = None
+        with patch.object(speech, "Recording") as mic:
+            mic.return_value.stop.return_value = False
+            for mode, duration, hands_free in ((0, .08, True), (0, .5, False),
+                                               (1, 1.2, True), (2, .08, False)):
+                w.options.gesture.setCurrentIndex(mode)
+                w.press(1.)
+                w.release(1. + duration)
+                self.assertEqual(bool(w.recording), hands_free)
+                if hands_free:
+                    w.press(3.)
+                    w.release(3.1)
+                    self.assertIsNone(w.recording)
+        self.assertIn("Release to finish", w.shortcut_badge.text())
+
+    def test_live_caption_grows_then_follows_latest_lines(self):
+        w = self.window
+        w.options.lines.setCurrentIndex(w.options.lines.findData(4))
+        w.turn_data = dict(provider="live")
+        o = w.overlay
+        o.begin()
+        self.addCleanup(o.hide)
+        self.assertEqual(o.provider.accessibleName(), "Gemini Live")
+        self.assertFalse(o.provider.pixmap().isNull())
+        self.assertTrue(o.caption.isHidden())
+        def anchor():
+            self.gui.processEvents()
+            return o.pill.y() + o.base.y(), o.pill.x() + o.base.x() + o.base.width() // 2
+        o.display("0:01", .2, "Hello")
+        position = anchor()
+        short = o.caption.size()
+        long = "This is a long sentence with a few more words. " * 30 + "Final words."
+        o.display("1:12", .6, long)
+        self.assertEqual(anchor(), position)
+        self.assertGreater(o.caption.width(), short.width())
+        self.assertGreater(o.caption.height(), short.height())
+        self.assertLessEqual(o.caption.width(), 474)
+        self.assertEqual(o.caption.lines.lineCount() - o.caption.first, 4)
+        self.assertTrue(o.caption.lines.text().endswith("Final words."))
+        o.display("1:13", .3, "Hello")
+        self.assertEqual(o.caption.size(), short)
+        o.thinking()
+        self.assertTrue(o.caption.isHidden())
+        self.assertTrue(o.stop.isHidden())
+        self.assertEqual(o.label.text(), "Writing…")
+
+    def test_pill_icons_and_menu(self):
+        w = self.window
+        o = w.overlay
+        self.addCleanup(o.hide)
+        for key, (name, icon) in o.providers.items():
+            w.turn_data = dict(provider=key)
+            o.begin()
+            self.assertEqual(o.provider.accessibleName(), name)
+            self.assertFalse(icon.pixmap(24, 24).isNull())
+        o.menu(True)
+        self.assertTrue(o.chooser.isVisible())
+        for name in writing.TONES:
+            self.assertFalse(o.buttons["tone", name].icon().pixmap(18, 18).isNull())
+        o.menu(False)
+        self.assertFalse(o.chooser.isVisible())
+
     def test_typing_key_requires_confirmation(self):
         w = self.window
         w.select_key("Space")

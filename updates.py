@@ -20,7 +20,11 @@ DESKTOP = ("desktop/app.py", "desktop/native.py", "desktop/speech.py", "gemini_l
            "hotkeys.py", "cadence.svg")
 COMPONENTS = ("engine.py", "writing.py", "websites.py", "antigravity_acp.py", "gemini.py",
               "desktop/integration.py", "desktop/models.py", "desktop/options.py", "desktop/floating.py",
-              "desktop/turns.py", "desktop/mac_bridge.py", "desktop/windows_bridge.py")
+              "desktop/turns.py", "desktop/mac_bridge.py", "desktop/windows_bridge.py",
+              "extension/gemini-live.svg", "extension/antigravity.png",
+              "extension/tone-as-spoken.svg", "extension/tone-formal.svg",
+              "extension/tone-professional.svg", "extension/tone-casual.svg",
+              "extension/tone-personal.svg", "extension/tone-concise.svg")
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "cadence-dictation"
 
 

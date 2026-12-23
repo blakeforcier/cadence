@@ -31,6 +31,8 @@ def load_components():
     names = ("engine.py", "writing.py", "websites.py", "antigravity_acp.py", "gemini.py",
              "desktop/integration.py", "desktop/models.py", "desktop/options.py", "desktop/floating.py",
              "desktop/turns.py", "desktop/mac_bridge.py", "desktop/windows_bridge.py")
+    names += tuple(name for name in files if name.startswith("extension/") and
+                   name.endswith((".svg", ".png")))
     updates.unpack({name: files[name] for name in names}, ROOT)
 
 
@@ -178,8 +180,8 @@ class CaptureButton(QPushButton):
 
 
 class Cadence(Turns, QWidget):
-    pressed = Signal()
-    released = Signal()
+    pressed = Signal(float)
+    released = Signal(float)
     processed = Signal(object)
     context_ready = Signal(object)
     caption_ready = Signal(object)
@@ -533,6 +535,8 @@ class Cadence(Turns, QWidget):
             hint = "Shortcut off. Click to choose a key."
         elif self.pref("holdOnly", False):
             hint = f"Hold {key} to talk. Release to finish."
+        elif self.pref("tapOnly", False):
+            hint = f"Tap {key} once to start and again to stop."
         else:
             hint = f"Hold {key} to talk, or tap once to start and again to stop."
         self.hint.setText(hint)
@@ -625,19 +629,20 @@ class Cadence(Turns, QWidget):
             QApplication.clipboard().setText(text)
             self.status.setText("Copied")
 
-    def press(self):
+    def press(self, when=None):
         if self.capture_key.isChecked():
             self.capture_key.setChecked(False)
             self.select_key(self.active_key)
             return
-        action = self.gesture.press(bool(self.recording))
+        action = self.gesture.press(bool(self.recording), when)
         if action:
             self.toggle(True)
 
-    def release(self):
+    def release(self, when=None):
         held = self.gesture.down is not None
-        finish = self.gesture.release()
-        if self.recording and held and (finish or self.pref("holdOnly", False)):
+        finish = self.gesture.release(when)
+        if self.recording and held and (self.pref("holdOnly", False) or
+                                       (finish and not self.pref("tapOnly", False))):
             self.stop()
 
 

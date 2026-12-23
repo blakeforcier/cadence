@@ -2,6 +2,7 @@
 import ctypes as ct
 from ctypes import wintypes
 import sys
+import time
 from threading import Event, Thread
 
 import hotkeys
@@ -36,14 +37,15 @@ class RightAlt:
             if not self.down:
                 return False
             self.down = False
-            self.released.emit()
+            self.released.emit(time.monotonic())
         elif not self.down:
             # AltGr layouts synthesize Ctrl before Right Alt. Leave those and
             # chords started with another modifier to Windows.
             if any(api.GetAsyncKeyState(k) & 0x8000 for k in (16, 17, 0xA4, 91, 92)):
                 return False
             self.down = True
-            self.pressed.emit()
+            # Measure taps here, before the GUI thread starts the microphone.
+            self.pressed.emit(time.monotonic())
         return True
 
     def run(self):
@@ -148,7 +150,7 @@ class Windows(QAbstractNativeEventFilter):
             return True, 0
         if self.registered and msg.message == 0x312 and msg.wParam == self.ID:  # WM_HOTKEY
             self.timer.start(15)
-            self.pressed.emit()
+            self.pressed.emit(time.monotonic())
             return True, 0
         return False, 0
 
@@ -184,7 +186,7 @@ class Windows(QAbstractNativeEventFilter):
     def check_release(self):
         if not self.api.GetAsyncKeyState(self.key) & 0x8000:
             self.timer.stop()
-            self.released.emit()
+            self.released.emit(time.monotonic())
 
     def focus(self, target):
         pid, hwnd = target
@@ -246,7 +248,7 @@ class Mac:
                 return 0
             if ident.second != self.active_id:
                 return -9874
-            (pressed if carbon.GetEventKind(event) == 5 else released).emit()
+            (pressed if carbon.GetEventKind(event) == 5 else released).emit(time.monotonic())
             return 0
 
         self.handler = callback(handle)

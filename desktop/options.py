@@ -12,9 +12,8 @@ import websites
 import writing
 from desktop import integration, models
 
-COLORS = {"Emerald": "#70f6a2", "Mint": "#65efd6", "Blue": "#79b9ff",
-          "Lilac": "#c2abff", "Rose": "#ff9eb4", "Amber": "#ffc66e"}
-ICONS = dict(zip(writing.TONES, ("◌", "◇", "▣", "☀", "♡", "≡")))
+COLORS = {"Emerald": "#54e68e", "Mint": "#73dec0", "Blue": "#80adf5",
+          "Lilac": "#c0a2ff", "Rose": "#ff9eb6", "Amber": "#ffca77"}
 
 
 def combine(*items):
@@ -95,9 +94,12 @@ class Options(QDialog):
         page.addWidget(note("Choose a preset, type a shortcut or record the keys. Click Apply to save it on this computer."))
         page.addLayout(self.owner.shortcut_row)
         page.addWidget(self.owner.hint)
-        hold = self.check("holdOnly", "Hold to talk only", False)
-        hold.toggled.connect(self.owner.shortcut_hint)
-        page.addWidget(hold)
+        self.gesture = QComboBox()
+        self.gesture.addItems(["Tap or hold", "Tap to start and stop", "Hold to talk only"])
+        self.gesture.setCurrentIndex(2 if self.owner.pref("holdOnly", False) else
+                                     1 if self.owner.pref("tapOnly", False) else 0)
+        self.gesture.currentIndexChanged.connect(self.change_gesture)
+        page.addLayout(combine(QLabel("Recording mode"), self.gesture))
         if sys.platform == "win32":
             page.addWidget(note("Right Alt is dedicated to dictation when selected. Use Left Alt for menus and shortcuts. If your keyboard uses AltGr, choose another key."))
         modifier = "Command" if sys.platform == "darwin" else "Win"
@@ -109,6 +111,11 @@ class Options(QDialog):
             page.addLayout(combine(QLabel(action), note(f"{key} + {chord}")))
         page.addLayout(combine(QLabel("Cancel recording"), note("Esc")))
         page.addStretch()
+
+    def change_gesture(self, mode):
+        self.store.setValue("holdOnly", mode == 2)
+        self.store.setValue("tapOnly", mode == 1)
+        self.owner.shortcut_hint()
 
     def check(self, key, title, default=True):
         box = QCheckBox(title)
@@ -304,6 +311,13 @@ class Options(QDialog):
         for name, title in (("border", "Screen border"), ("shimmer", "Voice shimmer"),
                             ("preview", "Live transcript"), ("toolbar", "Show actions for 15 seconds after pasting")):
             page.addWidget(self.check(name, title))
+        self.lines = QComboBox()
+        for count in (2, 4, 6, 10):
+            self.lines.addItem(f"Up to {count} lines", count)
+        self.lines.setCurrentIndex(self.lines.findData(self.store.value("captionLines", 6, type=int)))
+        self.lines.currentIndexChanged.connect(lambda: self.store.setValue("captionLines", self.lines.currentData()))
+        page.addLayout(combine(QLabel("Live transcript size"), self.lines))
+        page.addWidget(note("The preview grows upward, then follows your latest words. This limit only affects the preview."))
         if sys.platform == "win32":
             page.addWidget(self.check("large_previews", "Local multilingual captions (can slow transcription)", False))
         page.addWidget(note("Use the tone icon beside the timer to change the writing style during a recording."))

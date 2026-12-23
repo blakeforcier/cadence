@@ -73,6 +73,21 @@ def _foreground(pid, hwnd):
             user.GetWindowThreadProcessId(P(hwnd), ref(owner)) and owner.value == pid)
 
 
+def window_icon(target):
+    """Copy the active window's borrowed icon. Never wait on a hung app."""
+    from PySide6.QtGui import QImage
+    pid, hwnd = target
+    if not _foreground(pid, hwnd):
+        return None
+    icon = P()
+    user.SendMessageTimeoutW(P(hwnd), 0x7f, 1, 0, 0x22, 25, ref(icon))  # WM_GETICON, ICON_BIG
+    if not icon.value:
+        user.GetClassLongPtrW.restype = P
+        icon.value = user.GetClassLongPtrW(P(hwnd), -14) or user.GetClassLongPtrW(P(hwnd), -34)
+    if icon.value:
+        return QImage.fromHICON(icon.value)
+
+
 def _app(pid):
     handle = P(kernel.OpenProcess(0x1000, False, pid))
     if not handle:

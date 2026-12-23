@@ -25,14 +25,16 @@ class Gesture:
     def __init__(self):
         self.down = None
 
-    def press(self, recording):
+    def press(self, recording, when=None):
         if self.down is None:
-            self.down = time.monotonic()
+            self.down = time.monotonic() if when is None else when
             return "stop" if recording else "start"
 
-    def release(self):
+    def release(self, when=None):
         start, self.down = self.down, None
-        return start is not None and time.monotonic() - start >= HOLD
+        if start is None:
+            return False
+        return (time.monotonic() if when is None else when) - start >= HOLD
 
 
 class Recording:
