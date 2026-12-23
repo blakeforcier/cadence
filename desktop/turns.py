@@ -1,5 +1,8 @@
 """Recording, editor operations and verified delivery to the original window."""
+from collections import deque
+from types import SimpleNamespace
 import os
+import sys
 from threading import Thread
 import time
 
@@ -37,6 +40,8 @@ class Turns:
         self.info = {}
         self.style = writing.normalize({})
         self.editing = self.quick = self.preview_running = False
+        self.jobs = deque()
+        self.finished = None
         self.turn = 0
         self.turn_data = {}
         self.context_ready.connect(self.got_context)
@@ -101,11 +106,16 @@ class Turns:
             self.options.meter.setValue(0)
 
     def toggle(self, hotkey=False, edit=False, quick=False):
-        if self.busy:
+        if self.busy and not (hotkey and self.jobs and self.jobs[0].external):
             return
         if self.recording:
             self.stop()
             return
+        if len(self.jobs) >= 5:
+            self.status.setText("Waiting for earlier recordings to finish.")
+            return
+        if self.pending:
+            self.review_action("save")
         self.end_test()
         self.turn += 1
         self.quick = quick
@@ -214,7 +224,9 @@ class Turns:
         if self.pref("preview"):
             if rec.live:
                 self.caption = rec.live.preview or ""
-            elif elapsed >= self.next_preview and not self.preview_running and rec.peak >= 60:
+            elif (elapsed >= self.next_preview and not self.preview_running and rec.peak >= 60
+                  and (sys.platform != "win32" or not self.turn_data["auto"]
+                       or self.pref("large_previews", False) or not models.WHISPER.is_file())):
                 self.next_preview = elapsed + 2
                 self.preview_running = True
                 pcm, turn, opts = bytes(rec.pcm[-320000:]), self.turn, self.turn_data
@@ -242,20 +254,42 @@ class Turns:
             useful = rec.stop(cancel)
         finally:
             self.finish_media()
-        if not useful:
+        if not useful and not self.jobs:
             self.result("", "Canceled" if cancel else "No speech detected")
             return
         self.lock(True)
         self.status.setText("Transcribing…")
         self.overlay.thinking()
+        if not useful:
+            self.flush_finished()
+            return
         selected = self.edit_cursor.selectedText().replace("\u2029", "\n")
         self.editor_input = (selected or self.draft_before) if self.editing and not self.external else ""
-        worker(self.processed, lambda: self.process_turn(rec))
+        # Snapshot each turn before another shortcut can change the UI state.
+        job = SimpleNamespace(recording=rec, capture=self.capture, info=self.info, rules=self.rules,
+                              override=dict(self.override), last=self.last, explicit=self.explicit,
+                              external=self.external, editor_input=self.editor_input, turn_data=self.turn_data,
+                              destination=self.destination, quick=self.quick, draft_before=self.draft_before,
+                              edit_cursor=self.edit_cursor)
+        self.jobs.append(job)
+        if len(self.jobs) == 1:
+            self.start_next()
+        self.flush_finished()
 
-    def process_turn(self, rec):
+    def start_next(self):
+        job = self.jobs[0]
+        worker(self.processed, lambda: self.process_turn(job))
+
+    def flush_finished(self):
+        if self.finished is not None:
+            data, self.finished = self.finished, None
+            self.deliver(data)
+
+    def process_turn(self, job):
+        rec = job.recording
         try:
             try:
-                info = self.capture.result(timeout=4) if self.capture else self.info
+                info = job.capture.result(timeout=4) if job.capture else job.info
             except TimeoutError:
                 info = {"unavailable": True}
             if info.get("password") or info.get("unavailable"):
@@ -265,32 +299,56 @@ class Turns:
                     rec.prepared.cancel()
                 if info.get("password"):
                     return {"error": "Protected field. No insertion made."}
-                text = self.model.local(rec.pcm, self.turn_data["auto"], self.turn_data["words"])
+                text = self.model.local(rec.pcm, job.turn_data["auto"], job.turn_data["words"])
                 return dict(text=text, raw=text, status="On device", info=info, previous="")
             if rec.live and rec.defer_live:
                 rec.live.feed(rec.pcm, final=True)
-            draft = info.get("selected", "") or self.editor_input
+            draft = info.get("selected", "") or job.editor_input
             if len(draft) > 10000:
+                if rec.prepared:
+                    rec.prepared.cancel()
                 return {"error": "Select a shorter passage to edit."}
-            last = self.last
+            last = job.last
             if last and not integration.matches(dict(last["info"], selected=""), info):
                 last = None
-            if self.explicit and self.external and not draft and not last:
+            if job.explicit and job.external and not draft and not last:
+                if rec.prepared:
+                    rec.prepared.cancel()
                 return {"error": "The original field is unavailable. Edit the draft in Cadence."}
             recent = last["current"] if last else ""
-            if self.explicit and recent and not draft:
+            if job.explicit and recent and not draft:
                 draft = recent
-            options = dict(self.turn_data, editing=bool(draft))
-            style = writing.resolve(self.rules, info.get("app", ""), info.get("host", ""))
-            style.update(self.override)
+            options = dict(job.turn_data, editing=bool(draft))
+            style = writing.resolve(job.rules, info.get("app", ""), info.get("host", ""))
+            style.update(job.override)
             text, raw, status, follow = self.model.process(rec, options, style, draft, recent)
-            replace = bool(recent and (follow or self.explicit) and not info.get("selected"))
+            replace = bool(recent and (follow or job.explicit) and not info.get("selected"))
             return dict(text=text, raw=text if draft or follow else raw, status=status,
                         info=info, previous=recent if replace else "", edited=bool(draft or follow))
         except engine.EngineError as exc:
             return {"error": str(exc)}
 
     def deliver(self, data):
+        if self.recording:
+            # Never change focus or replace the pill while another turn is active.
+            self.finished = data or {"error": "Transcription failed. Please retry."}
+            return
+        if self.jobs:
+            job = self.jobs.popleft()
+            self.destination, self.quick = job.destination, job.quick
+            self.edit_cursor, self.editor_input = job.edit_cursor, job.editor_input
+            self.draft_before = job.draft_before
+            if self.pending:
+                self.review_action("save")
+            self.dismiss()
+        self.show_result(data)
+        if self.jobs:
+            self.dismiss()
+            self.lock(True)
+            self.status.setText(f"Transcribing · {len(self.jobs)} remaining")
+            self.start_next()
+
+    def show_result(self, data):
         if not data or data.get("error"):
             self.result("", data["error"] if data else "Transcription failed. Please retry.")
             return
@@ -327,19 +385,63 @@ class Turns:
         raw = getattr(self, "raw", text)
         if self.destination and self.destination[0] != os.getpid():
             previous = getattr(self, "previous", "")
-            if self.paste.isChecked() and "\n" not in text and self.insert(text, self.info, previous):
-                if self.pref("toolbar"):
-                    self.recent = dict(target=self.destination, text=text, raw=raw, current=text,
-                                       original=previous or self.info.get("selected", ""), info=self.info,
-                                       undone=False, show_raw=False)
-                    self.actions.start()
-                return
+            if self.paste.isChecked():
+                if ("\n" not in text and " · " not in status
+                        and self.insert(text, self.info, previous)):
+                    self.after_insert(text, raw, previous)
+                    return
+                if self.info and not self.info.get("unavailable"):
+                    self.pending = dict(text=text, raw=raw, previous=previous,
+                                        destination=self.destination, info=self.info)
+                    self.review.start(self.overlay.monitor, text, raw)
+                    self.status.setText("Review before inserting.")
+                    return
             self.append_draft(text, raw)
             self.status.setText("Review in Cadence. Copy the text when ready.")
             self.present()
             return
         self.append_draft(text, raw, getattr(self, "editor_input", ""))
         self.present()
+
+    def after_insert(self, text, raw, previous):
+        if self.pref("toolbar") and not self.jobs:
+            self.recent = dict(target=self.destination, text=text, raw=raw, current=text,
+                               original=previous or self.info.get("selected", ""), info=self.info,
+                               undone=False, show_raw=False)
+            self.actions.start()
+
+    def review_action(self, command):
+        item = self.pending
+        if not item:
+            return
+        if command == "insert":
+            self.review.insert.setEnabled(False)
+            if self.native.target() != item["destination"]:
+                self.native.focus(item["destination"])
+            QTimer.singleShot(250, lambda: self.retry_insert(item))
+            return
+        self.pending = None
+        self.review.hide()
+        if command in ("copy", "raw"):
+            QApplication.clipboard().setText(item["raw" if command == "raw" else "text"])
+            self.status.setText("Copied")
+        elif command in ("editor", "save"):
+            self.append_draft(item["text"], item["raw"])
+            if command == "editor":
+                self.present()
+        else:
+            self.status.setText("Ready")
+
+    def retry_insert(self, item):
+        if self.pending is not item:
+            return
+        self.info, self.destination = item["info"], item["destination"]
+        if self.insert(item["text"], self.info, item["previous"]):
+            self.review_action("dismiss")
+            self.after_insert(item["text"], item["raw"], item["previous"])
+        else:
+            self.review.text.setText("Could not verify the destination. Copy your text or open the editor.")
+            self.review.insert.setEnabled(True)
 
     def append_draft(self, text, raw, original=""):
         cursor = self.draft.textCursor()
@@ -366,9 +468,15 @@ class Turns:
         if self.native.target() != self.destination or info.get("unavailable"):
             return False
         if info:
+            if info.get("selected") and not info.get("field"):
+                return False
             current = integration.context(self.destination, bool(info.get("host")), self.pref("selection"))
             if not integration.matches(info, current) or self.native.target() != self.destination:
                 return False
+        clipboard = QApplication.clipboard()
+        old, mime = clipboard.text(), clipboard.mimeData()
+        if text and self.pref("restore") and mime and (mime.hasImage() or mime.hasUrls()):
+            return False
         if previous:
             if not info.get("field") or "\n" in previous or len(previous.encode("utf-16-le")) > 1024:
                 return False
@@ -381,12 +489,10 @@ class Turns:
                 return False
         if not text:
             return self.native.erase() if previous else False
-        clipboard = QApplication.clipboard()
-        old, mime = clipboard.text(), clipboard.mimeData()
-        if self.pref("restore") and mime and (mime.hasImage() or mime.hasUrls()):
-            return False
         clipboard.setText(text)
-        if not self.native.paste():
+        if self.native.target() != self.destination or not self.native.paste():
+            if self.pref("restore") and clipboard.text() == text:
+                clipboard.setText(old)
             return False
         if self.pref("restore") and old != text:
             def restore():
@@ -427,6 +533,9 @@ class Turns:
         self.actions.start()
 
     def polish(self, instruction):
+        if self.pending:
+            self.review_action("editor")
+            return
         if self.busy or self.recording or not self.draft.toPlainText().strip():
             return
         self.edit_cursor = self.draft.textCursor()

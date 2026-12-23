@@ -95,8 +95,8 @@ class Transcriber:
         self.path = None
 
     def local(self, pcm, auto=False, words=""):
-        path = models.WHISPER if models.WHISPER.is_file() else MODEL
-        language = "auto" if auto and path != MODEL else "en"
+        path = models.WHISPER if auto and models.WHISPER.is_file() else MODEL
+        language = "" if auto and path != MODEL else "en"
         samples = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768
         if samples.size < 16000:
             samples = np.pad(samples, (0, 16000 - samples.size))

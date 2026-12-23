@@ -41,7 +41,7 @@ from desktop import native, speech
 
 
 from desktop.options import Options, combine
-from desktop.floating import Actions, Overlay
+from desktop.floating import Actions, Overlay, Review
 from desktop.turns import Turns
 
 
@@ -90,6 +90,8 @@ class Cadence(Turns, QWidget):
         self.gesture = speech.Gesture()
         self.overlay = Overlay(self)
         self.actions = Actions(self)
+        self.review = Review(self)
+        self.pending = None
         self.recording = self.destination = None
         self.busy = False
         self.cancel_login = Event()
@@ -273,8 +275,8 @@ class Cadence(Turns, QWidget):
     def check_or_restart(self):
         if not self.update_waiting:
             self.check_updates(True)
-        elif self.busy or self.recording or self.gesture.down is not None or self.options.downloading or self.test:
-            self.status.setText("Finish dictation or sign-in before restarting.")
+        elif self.busy or self.recording or self.gesture.down is not None or self.options.downloading or self.test or self.pending:
+            self.status.setText("Finish recording, review, or setup before restarting.")
         elif self.draft.toPlainText():
             self.status.setText("Save and clear your draft to restart Cadence.")
         else:
@@ -319,7 +321,7 @@ class Cadence(Turns, QWidget):
 
     def apply_when_idle(self):
         # Never interrupt a turn, account authorization, or a nonempty editor.
-        if self.busy or self.recording or self.gesture.down is not None or self.options.downloading or self.test:
+        if self.busy or self.recording or self.gesture.down is not None or self.options.downloading or self.test or self.pending:
             QTimer.singleShot(2000, self.apply_when_idle)
         elif not self.draft.toPlainText() and not self.isVisible() and not self.options.isVisible() and not self.recent:
             self.relaunch = True
@@ -429,6 +431,7 @@ class Cadence(Turns, QWidget):
             self.stop(True)
         self.end_test()
         self.dismiss()
+        self.review.hide()
         if self.native:
             self.native.ancillary("quick", None)
         self.tray.hide()
@@ -441,7 +444,7 @@ class Cadence(Turns, QWidget):
 
     def press(self):
         action = self.gesture.press(bool(self.recording))
-        if action and not self.busy:
+        if action:
             self.toggle(True)
 
     def release(self):

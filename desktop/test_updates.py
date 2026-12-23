@@ -48,6 +48,34 @@ class ChannelTests(unittest.TestCase):
         with patch.object(updates, "fetch", return_value=self.packet):
             self.assertFalse(updates.stage_desktop(self.root, other, lambda: True))
 
+    def test_preview_two_bootstrap(self):
+        # Installed launchers unpack only their original list of six files.
+        import subprocess
+        import sys
+        _, files = updates.verify(self.packet)
+        target = self.root / "launch"
+        updates.unpack(updates.desktop_files(files), target)
+        updates.atomic(self.root / "updates/current.bin", self.packet)
+        script = """
+import sys
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+import updates
+updates.PUBLIC = bytes.fromhex(sys.argv[2])
+del updates.COMPONENTS
+sys.path.insert(0, sys.argv[3])
+with patch("PySide6.QtCore.QStandardPaths.writableLocation", return_value=sys.argv[4]):
+    from desktop import app, turns
+    import engine
+assert Path(turns.__file__).parent.parent == Path(sys.argv[3])
+assert Path(engine.__file__).parent == Path(sys.argv[3])
+"""
+        subprocess.run([sys.executable, "-I", "-B", "-c", script, str(Path.cwd()), updates.PUBLIC.hex(),
+                        str(target), str(self.root)], check=True)
+        for name in updates.COMPONENTS:
+            self.assertEqual((target / name).read_bytes(), files[name])
+
     def test_linux_install_retry(self):
         with patch("subprocess.run", side_effect=OSError), self.assertRaises(OSError):
             updates.install_linux(self.root, self.packet)

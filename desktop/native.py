@@ -88,6 +88,13 @@ class Windows(QAbstractNativeEventFilter):
             self.timer.stop()
             self.released.emit()
 
+    def focus(self, target):
+        pid, hwnd = target
+        owner = wintypes.DWORD()
+        self.api.GetWindowThreadProcessId(wintypes.HWND(hwnd), ct.byref(owner))
+        if owner.value == pid:
+            self.api.SetForegroundWindow(wintypes.HWND(hwnd))
+
     def target(self):
         hwnd = self.api.GetForegroundWindow()
         if hwnd:
@@ -208,6 +215,12 @@ class Mac:
 
     def erase(self):
         return self.send_key(51)
+
+    def focus(self, target):
+        import AppKit
+        app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(target[0])
+        if app:
+            app.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
 
     def target(self):
         app = self.workspace.frontmostApplication()

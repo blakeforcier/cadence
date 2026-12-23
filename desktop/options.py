@@ -3,7 +3,7 @@ import sys
 from threading import Thread
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QCompleter, QDialog, QHBoxLayout, QLabel,
                                QLineEdit, QPlainTextEdit, QProgressBar, QPushButton,
                                QTabWidget, QVBoxLayout, QWidget)
 
@@ -40,7 +40,7 @@ class Options(QDialog):
         self.owner = owner
         self.store = owner.settings
         self.setWindowTitle("Cadence settings")
-        self.resize(595, 592)
+        self.resize(615, 656)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
         self.tabs = QTabWidget()
@@ -52,6 +52,7 @@ class Options(QDialog):
         self.writing_page()
         self.overlay_page()
         self.model_page()
+        self.tabs.currentChanged.connect(lambda _: owner.end_test())
         self.progress.connect(self.notice.setText)
         self.completed.connect(self.done_download)
         self.sample.connect(self.show_sample)
@@ -70,11 +71,25 @@ class Options(QDialog):
         box.toggled.connect(lambda value: self.store.setValue(key, value))
         return box
 
+    def change_login(self, enabled=None):
+        try:
+            actual = integration.login_item(enabled)
+        except OSError:
+            actual = False
+        if enabled is not None and actual != enabled:
+            self.notice.setText("Could not change login behavior. Check system settings.")
+        self.login.setChecked(actual)
+
     def general(self):
         page = self.page("Dictation")
         page.addWidget(self.check("clean", "Clean up speech and apply writing styles"))
         page.addWidget(self.check("auto", "Detect spoken language", False))
-        page.addWidget(note("For local cleanup and language detection, install the models in Models."))
+        page.addWidget(note("Language detection uses the larger model from Models. Leave it off for faster English dictation."))
+        if sys.platform in ("darwin", "win32"):
+            self.login = QCheckBox("Open Cadence when I sign in")
+            self.change_login()
+            self.login.clicked.connect(self.change_login)
+            page.addWidget(self.login)
         page.addWidget(self.check("pause", "Pause supported media while recording"))
         page.addWidget(self.check("restore", "Restore previous plain text after pasting"))
         page.addWidget(self.check("selection", "Edit selected text by voice in supported apps"))
@@ -103,8 +118,12 @@ class Options(QDialog):
         self.kind = QComboBox()
         self.kind.addItems(["Website", "Application"])
         self.place = QLineEdit()
-        self.place.setPlaceholderText("mail.google.com")
+        self.suggestions = QCompleter(["mail.google.com", "messages.google.com"], self)
+        self.suggestions.setCaseSensitivity(Qt.CaseInsensitive)
+        self.suggestions.setFilterMode(Qt.MatchContains)
+        self.place.setCompleter(self.suggestions)
         self.kind.currentIndexChanged.connect(self.place_hint)
+        self.place_hint()
         add = QPushButton("Add")
         add.clicked.connect(self.add_rule)
         page.addLayout(combine(self.kind, self.place, add))
@@ -135,6 +154,9 @@ class Options(QDialog):
         self.refresh()
 
     def place_hint(self):
+        names = sorted(set(integration.applications())) if self.kind.currentIndex() else ["mail.google.com", "messages.google.com"]
+        self.suggestions.model().setStringList(names)
+        self.place.clear()
         self.place.setPlaceholderText("mail.google.com" if not self.kind.currentIndex() else
                                       ("com.apple.Notes" if sys.platform == "darwin" else "notepad.exe"))
 
@@ -234,6 +256,8 @@ class Options(QDialog):
         for name, title in (("border", "Screen border"), ("shimmer", "Voice shimmer"),
                             ("preview", "Live transcript"), ("toolbar", "Show actions for 15 seconds after pasting")):
             page.addWidget(self.check(name, title))
+        if sys.platform == "win32":
+            page.addWidget(self.check("large_previews", "Local multilingual captions (can slow transcription)", False))
         page.addWidget(note("Hold your shortcut to talk. Tap it for hands-free recording, then use the tone icon beside the timer."))
         page.addStretch()
 

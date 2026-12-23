@@ -40,6 +40,8 @@ def context(target, sites, selection=True):
         if sys.platform == "win32":
             result["app"] = result.get("app", "").lower()
         result["host"] = websites.hostname(result.get("host", "")) if sites else ""
+        if not result.get("app") and not result.get("field"):
+            result["unavailable"] = True
         if result.get("password"):
             result.pop("selected", None)
         return result
@@ -80,3 +82,68 @@ class Media:
 
     def finish(self):
         self.done.set()
+
+
+def applications():
+    """Local identifiers for the app rule picker. No window titles."""
+    from pathlib import Path
+    import plistlib
+    if sys.platform == "darwin":
+        for folder in (Path("/Applications"), Path("/System/Applications"), Path.home() / "Applications"):
+            for path in folder.glob("*.app/Contents/Info.plist"):
+                try:
+                    name = plistlib.loads(path.read_bytes()).get("CFBundleIdentifier")
+                    if isinstance(name, str) and name:
+                        yield name
+                except (OSError, ValueError, plistlib.InvalidFileException):
+                    continue
+    elif sys.platform == "win32":
+        import winreg
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                with winreg.OpenKey(hive, r"Software\Microsoft\Windows\CurrentVersion\App Paths") as key:
+                    for i in range(winreg.QueryInfoKey(key)[0]):
+                        name = winreg.EnumKey(key, i).lower()
+                        if name.endswith(".exe"):
+                            yield name
+            except OSError:
+                continue
+        yield from ("chrome.exe", "notepad.exe", "msedge.exe", "winword.exe", "outlook.exe")
+
+
+def login_item(enable=None):
+    """Read or change only Cadence's own per-user startup entry."""
+    from pathlib import Path
+    import plistlib
+    import updates
+    if sys.platform == "win32":
+        import winreg
+        exe = updates.ROOT.parent / "Cadence.exe"
+        if not exe.is_file():
+            return False
+        access = winreg.KEY_READ if enable is None else winreg.KEY_SET_VALUE | winreg.KEY_QUERY_VALUE
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run",
+                                0, access) as key:
+                name = "CadenceDictation"
+                if enable:
+                    winreg.SetValueEx(key, name, 0, winreg.REG_SZ, f'"{exe}"')
+                elif enable is False:
+                    winreg.DeleteValue(key, name)
+                return winreg.QueryValueEx(key, name)[0] == f'"{exe}"'
+        except FileNotFoundError:
+            return False
+    if sys.platform == "darwin":
+        bundle = updates.ROOT.parents[2]
+        if bundle.suffix != ".app" or not (bundle / "Contents/MacOS/Cadence").is_file():
+            return False
+        label = "io.github.blakeforcier.cadence.login"
+        path = Path.home() / "Library/LaunchAgents" / (label + ".plist")
+        data = plistlib.dumps(dict(Label=label, ProgramArguments=["/usr/bin/open", "-g", str(bundle)],
+                                   RunAtLoad=True))
+        if enable:
+            updates.atomic(path, data)
+        elif enable is False:
+            path.unlink(missing_ok=True)
+        return path.is_file() and path.read_bytes() == data
+    return False

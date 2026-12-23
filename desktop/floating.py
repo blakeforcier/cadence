@@ -199,3 +199,25 @@ class Actions(Float):
         self.edit.setText("Try again" if item["undone"] else "Voice edit")
         self.place(self.owner.overlay.monitor)
         self.timer.start(15000)
+
+
+class Review(Float):
+    """A pending result stays visible without taking the destination's focus."""
+    def __init__(self, owner):
+        super().__init__()
+        self.text = QLabel()
+        self.text.setFixedWidth(405)
+        self.text.setTextFormat(Qt.PlainText)
+        self.text.setWordWrap(True)
+        self.panel(self.text)
+        self.insert = action("Insert", lambda: owner.review_action("insert"))
+        self.raw = action("Copy transcript", lambda: owner.review_action("raw"))
+        self.panel(self.insert, action("Copy", lambda: owner.review_action("copy")),
+                   self.raw, action("Editor", lambda: owner.review_action("editor")),
+                   action("Discard", lambda: owner.review_action("discard")))
+
+    def start(self, monitor, text, raw):
+        self.text.setText(text[:170] + ("…" if len(text) > 170 else ""))
+        self.raw.setVisible(raw != text)
+        self.insert.setEnabled(True)
+        self.place(monitor)

@@ -6,7 +6,8 @@ from unittest.mock import Mock, patch
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
-from desktop import app, speech
+from desktop import app, speech, integration
+import writing
 
 
 class SpeechTests(unittest.TestCase):
@@ -57,6 +58,18 @@ class SpeechTests(unittest.TestCase):
         ]
         self.assertEqual(worker.run(rec), ("The dog. Please come here.", "On device"))
 
+    def test_english_stays_on_fast_model(self):
+        worker = speech.Transcriber()
+        with patch.object(speech, "MODEL") as english, patch.object(speech.models, "WHISPER") as multi, \
+                patch("pywhispercpp.model.Model") as model:
+            model.return_value.transcribe.return_value = []
+            worker.local(bytes(32000))
+            self.assertIs(worker.path, english)
+            self.assertEqual(model.call_args.kwargs["language"], "en")
+            worker.local(bytes(32000), True)
+            self.assertIs(worker.path, multi)
+            self.assertEqual(model.call_args.kwargs["language"], "")
+
     def test_live_fallback(self):
         rec = Mock(pcm=bytes(32000))
         rec.live.dictate.side_effect = speech.gemini_live.LiveError("Offline.")
@@ -66,6 +79,52 @@ class SpeechTests(unittest.TestCase):
         text, status = worker.run(rec)
         self.assertEqual(text, "Hello")
         self.assertIn("on-device", status)
+
+
+    def test_live_audio_waits_for_context(self):
+        with patch.object(speech.sd, "RawInputStream") as stream, patch.object(speech.gemini_live, "LiveSession") as live:
+            stream.return_value.samplerate = 16000
+            rec = speech.Recording({"provider": "live", "defer_live": True})
+            rec.capture(b"\x00\x08" * 16000, 16000, None, None)
+            rec.drain()
+            live.return_value.feed.assert_not_called()
+            rec.defer_live = False
+            self.assertTrue(rec.stop())
+            live.return_value.feed.assert_called_once_with(rec.pcm, final=True)
+
+    def test_emoji_clusters_and_fallback(self):
+        self.assertEqual(writing.apply_emojis("Hi 👩🏾‍💻 🎉!", "None"), "Hi!")
+        worker = speech.Transcriber()
+        options = dict(clean=True, words="")
+        style = writing.normalize({"emojis": "Light"})
+        with patch.object(worker, "transcript", return_value=("Thanks!", "Thanks!", "Gemini API")), \
+                patch.object(speech.engine, "revise", side_effect=speech.engine.EngineError("No model")):
+            text, raw, status, follow = worker.process(None, options, style)
+            self.assertEqual(text, "Thanks! 🙏")
+            self.assertEqual(raw, "Thanks!")
+            self.assertIn("No model", status)
+
+    def test_voice_selection_and_follow_up(self):
+        worker = speech.Transcriber()
+        with patch.object(worker, "transcript", return_value=("Change blue to green.", "Change blue to green.", "On device")):
+            opts = dict(clean=True, words="")
+            style = writing.normalize({})
+            for args in ({"draft":"blue car"}, {"recent":"blue car"}):
+                text, raw, status, follow = worker.process(None, opts, style, **args)
+                self.assertEqual(text, "green car")
+                self.assertEqual(follow, "recent" in args)
+
+    def test_cancel_during_media_pause(self):
+        from threading import Event
+        ready, resumed = Event(), Event()
+        with patch.object(integration, "bridge") as service:
+            service.pause.side_effect = lambda: ready.wait(2)
+            service.resume.side_effect = lambda _: resumed.set()
+            media = integration.Media()
+            media.finish()
+            ready.set()
+            self.assertTrue(resumed.wait(2))
+            service.resume.assert_called_once_with(True)
 
 
 class WindowTests(unittest.TestCase):
@@ -78,6 +137,7 @@ class WindowTests(unittest.TestCase):
         settings = app.QSettings(directory + "/test.ini", app.QSettings.IniFormat)
         self.enterContext(patch.object(app, "QSettings", return_value=settings))
         self.native = self.enterContext(patch.object(app.native, "register")).return_value
+        self.enterContext(patch.object(integration, "bridge", None))
         self.window = app.Cadence()
         self.addCleanup(self.window.shutdown)
 
@@ -132,6 +192,111 @@ class WindowTests(unittest.TestCase):
             self.assertFalse(self.window.overlay.isVisible())
             self.assertTrue(self.window.provider.isEnabled())
             mic.assert_called_once_with(None)
+
+    def test_shortcut_recording_site_choice_and_cancel(self):
+        w = self.window
+        self.native.target.return_value = (400, 101)
+        w.settings.setValue("remember", True)
+        w.settings.setValue("selection", False)
+        with patch.object(speech, "Recording") as mic, patch.object(integration, "context") as ctx:
+            ctx.return_value = {"app": "chrome.exe", "host": "mail.google.com", "field": "3"}
+            mic.return_value.stop.return_value = False
+            w.press()
+            info = w.capture.result(2)
+            w.got_context((w.turn, info))
+            ctx.assert_called_once_with((400, 101), True, False)
+            w.overlay.menu(True)
+            w.overlay.buttons["tone", "Casual"].click()
+            w.choose("emojis", "Light")
+            w.escape_turn()
+            mic.return_value.stop.assert_called_once_with(True)
+            rules = integration.rules(w.settings)
+            self.assertEqual(writing.resolve(rules, "chrome.exe", "mail.google.com")["tone"], "Casual")
+            self.assertEqual(writing.resolve(rules, "chrome.exe", "messages.google.com")["tone"], "As spoken")
+            self.assertEqual(w.options.emojis.currentText(), "Light")
+
+    def test_protected_field_cancels(self):
+        w = self.window
+        self.native.target.return_value = (100, 42)
+        with patch.object(speech, "Recording") as mic, patch.object(integration, "context", return_value={"password": True}):
+            mic.return_value.stop.return_value = False
+            w.toggle(True)
+            w.got_context((w.turn, w.capture.result(2)))
+            self.assertIsNone(w.recording)
+            self.assertIn("protected", w.status.text())
+            self.native.paste.assert_not_called()
+
+    def test_changed_field_or_site_or_selection(self):
+        w = self.window
+        self.native.target.return_value = w.destination = (400, 111)
+        w.info = dict(field="a", host="example.org", selected="hello")
+        for change in [{"field":"b"}, {"host":"example.com"}, {"selected":"bye"}, {"password":True}]:
+            with patch.object(integration, "context", return_value={**w.info, **change}):
+                w.result("Hello!", "On device")
+                self.assertTrue(w.review.isVisible())
+                w.review_action("discard")
+        self.native.paste.assert_not_called()
+        self.assertEqual(w.draft.toPlainText(), "")
+
+    def test_review_and_undo_raw(self):
+        w = self.window
+        w.destination, w.info = (400, 111), {"field": "a"}
+        w.raw = "The first and second."
+        w.result("First\nSecond", "On device")
+        self.native.paste.assert_not_called()
+        w.review_action("editor")
+        self.assertEqual(w.draft.toPlainText(), "First\nSecond")
+        w.draft.undo()
+        self.assertEqual(w.draft.toPlainText(), w.raw)
+        w.draft.redo()
+        self.assertEqual(w.draft.toPlainText(), "First\nSecond")
+
+    def test_replacement_requires_selected_text(self):
+        w = self.window
+        self.native.target.return_value = w.destination = (400, 111)
+        with patch.object(integration, "context", return_value={"field": "a"}), \
+                patch.object(app.QApplication, "clipboard") as clip:
+            clip.return_value.mimeData.return_value = None
+            self.assertFalse(w.insert("Okay", {"field": "a"}, "Hi 👩🏽‍💻"))
+            self.native.select_previous.assert_called_once_with(4)
+            self.native.paste.assert_not_called()
+            clip.return_value.setText.assert_not_called()
+
+    def test_writing_settings(self):
+        opts = self.window.options
+        opts.tone.setCurrentText("Formal")
+        opts.place.setText("https://messages.google.com/web/")
+        opts.add_rule()
+        opts.tone.setCurrentText("Personal")
+        opts.emojis.setCurrentText("Moderate")
+        data = integration.rules(opts.store)
+        self.assertEqual(writing.resolve(data, "", "messages.google.com")["tone"], "Personal")
+        self.assertEqual(writing.resolve(data, "", "mail.google.com")["tone"], "Formal")
+        opts.remove_rule()
+        self.assertFalse(integration.rules(opts.store)["site_styles"])
+
+    def test_two_hotkey_turns_keep_separate_destinations(self):
+        w = self.window
+        with patch.object(speech, "Recording") as mic, patch("desktop.turns.worker"), \
+                patch.object(integration, "context", return_value={"field":"a"}), \
+                patch.object(w, "insert", side_effect=lambda *_: seen.append(w.destination) or True):
+            mic.return_value.stop.return_value = True
+            seen = []
+            first, second = (40, 101), (40, 102)
+            self.native.target.return_value = first
+            w.toggle(True)
+            w.stop()
+            self.native.target.return_value = second
+            w.toggle(True)
+            result = dict(text="one", raw="one", status="On device", previous="", info={"field":"a"})
+            w.deliver(result)
+            self.assertTrue(w.recording)
+            self.assertFalse(seen)
+            w.stop()
+            w.deliver(dict(result, text="two"))
+            self.assertEqual(seen, [first, second])
+            self.assertFalse(w.jobs)
+            self.assertFalse(w.busy)
 
     def test_changed_destination(self):
         self.window.destination = (400, 111)

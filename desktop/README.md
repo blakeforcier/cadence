@@ -16,23 +16,47 @@ Use **Shortcut** to choose a function key or a combination such as **Ctrl+Shift+
 
 Preview 2 is the first version with automatic updates. Quit the old app from the tray or menu bar before replacing the whole app or extracted folder. The app checks GitHub on launch and every 30 minutes while running. Choose **Check now** to check immediately. Uncheck **Automatic updates** to stop background checks. App updates are verified and saved locally. They load the next time Cadence starts. Cadence can restart automatically while hidden and idle with an empty draft. An open editor or a nonempty draft delays the change until a restart. After the first automatic update, you can also click **Restart to update** with an empty draft. Native runtime, launcher and model upgrades need a new download.
 
+## Get the new features
+
+Launch Preview 2, click **Check now**, then quit from the tray or menu bar and reopen Cadence after the update downloads. Look for **Settings** beside the Cadence logo. The original Preview 2 archive contains the earlier UI until the first signed update loads.
+
+In **Settings → Models**, install either or both optional downloads. Cadence verifies each download before installing it on this computer.
+
+| Download | What it adds |
+| --- | --- |
+| Writing model (about 2.5 GB plus llama.cpp) | Local Qwen cleanup, voice editing, tone and personal instructions, Polish, Shorten and List |
+| Multilingual speech (about 574 MB) | Enable **Detect spoken language** in Dictation to use Whisper large v3 turbo. Leave it off for faster English transcription. |
+
+The English model still works with no downloads. On Windows, multilingual recognition can take tens of seconds on CPU. Local interim captions for this mode are opt-in to avoid delaying final results. Model downloads contact GitHub and Hugging Face. Drafts, selected text and personal style rules stay local. The writing model uses a temporary llama.cpp process on the loopback interface. Its first edit may take several seconds.
+
 ## Try dictation
 
-1. Click **Record**, allow microphone access, say a sentence and click **Stop**. Your text should appear in the editor. The first transcription loads the model.
-2. Open a blank document and put the cursor where you want the words. Hold **F10**, speak, then release. Alternatively, tap **F10** to start and tap again to stop. On a Mac keyboard with media keys, use **Fn + F10**. On macOS, allow Cadence under **System Settings → Privacy & Security → Accessibility** for automatic paste.
-3. Look for the green border, timer and voice level on the display under your pointer. Recordings stop after two minutes. Closing the editor leaves Cadence available in the system tray or menu bar. Use its **Quit** command to exit.
+1. Use **Settings → Dictation → Test mic** to check your input level without sending audio for transcription. Click **Record** in the editor to dictate. Select some text and click **Voice edit** to give an instruction such as “Change Friday to Thursday.”
+2. Focus a document. Hold your shortcut to talk, or tap once to start and again to finish. With the default **F10**, Mac keyboards with media keys may need **Fn + F10**. Allow Cadence under **System Settings → Privacy & Security → Accessibility** on Mac for paste and supported field information.
+3. The pill shows voice activity, the active tone and the timer. Click the tone icon to change tone or emoji level for this recording. **Esc** closes the choices or cancels a recording. The border, shimmer, color, live captions and after-paste toolbar are adjustable under **Settings → Overlay**. Each recording is limited to three minutes.
+4. Use **Undo**, **Redo**, **Full transcript** or **Voice edit** on the 15-second toolbar. You can also select text in a supported app and dictate an edit or give a follow-up command like “Make it shorter.” Review cards let you insert, copy, open the editor or discard. A new recording moves a pending review into the editor.
+5. Closing the editor keeps Cadence in the Windows tray or Mac menu bar. From there you can start, finish and cancel dictation, open settings or **Quit**. Starting at sign-in and the copy-only shortcut are opt-in under **Dictation**.
 
-Automatic paste replaces the clipboard and leaves the transcript there. Cadence checks the foreground window before pasting. Moving to another field in the same window can still change where text lands. Some apps may reject simulated paste. Disable automatic paste to keep results in the editor and use **Copy text** manually. Cadence keeps the latest draft in memory and saves preferences locally.
+## Writing styles
 
-## Optional Gemini Live
+Choose **Settings → Writing styles → Default style** for all destinations. You can override it for the Cadence editor, an application (Windows executable such as `chrome.exe`, Mac bundle ID such as `com.google.Chrome`) or an exact Chrome hostname like `mail.google.com` or `messages.google.com`. Select **Add**, choose the tone and emoji level and optionally add instructions. **Try style** previews sample text locally. Turn on **Remember pill choices** to save changes from the recording pill.
 
-Install Google Cloud CLI separately, restart Cadence, choose **Gemini Live**, enter your Cloud project ID, choose US or EU and click **Sign in**. Use a project with the same API access as the Ubuntu version. Authorize each machine separately. Cadence uses a separate Google Cloud configuration in `%LOCALAPPDATA%\Cadence\google-cloud` or `~/Library/Application Support/Cadence/google-cloud`. Use **Sign out** to revoke the credentials.
+Website rules take precedence over app rules. When site rules or remembering are enabled, Cadence checks the active Chrome address through accessibility services and uses only the hostname for matching. If unavailable, the app or default style applies. Cleanup must be enabled for styles. Emoji levels depend on context and may produce no emoji.
 
-This mode streams audio to Google and may incur Google Cloud charges. Cancel stops further processing, but audio already streamed has left the device. If the stream fails, Cadence tries local transcription. Select **On device** to keep new recordings local.
+## Processing
 
-## Scope and testing
+Choose the provider in the main window. **On device** is the default. Cloud options send audio and vocabulary to Google, may incur charges and use separate sign-ins per computer. If a request fails Cadence tries on-device recognition. See [provider details and privacy](../README.md#what-goes-to-google).
 
-The desktop previews cover core English dictation. They do not include Ubuntu's Qwen cleanup, voice edits, per-app or website writing styles, emoji levels, automatic media pause, Antigravity or startup integration. Hardware testing on Windows and macOS is still needed, particularly microphone permissions, shortcuts, paste, multiple displays and Google sign-in.
+- **Gemini Live** streams while you speak. Install Google Cloud CLI, restart Cadence, enter a billing-enabled project ID, choose US or EU and click **Sign in**. Credentials use a separate configuration in `%LOCALAPPDATA%\Cadence\google-cloud` or `~/Library/Application Support/Cadence/google-cloud`. **Sign out** revokes access. Canceling cannot retract streamed audio.
+- **Antigravity** uses a separately installed Google Antigravity CLI. Run `agy login` first. The CLI must support audio over ACP and may retain conversation history.
+- **Gemini API** uses a key saved in Windows Credential Manager or macOS Keychain. Save or remove the key from the provider controls.
+
+## Platform limits
+
+- Automatic paste temporarily uses the clipboard and restores previous plain text by default. Clipboard history and third-party managers can retain it. Review results before sending. Moving focus or changing tabs during processing can prevent insertion. Disable automatic paste to keep results in the editor.
+- Field matching, selections and Chrome detection depend on the app's accessibility support. Some editors, protected or elevated windows and older Windows controls expose limited information. Avoid sensitive fields. In-place replacements select and verify short single-line passages up to 512 UTF-16 units. A failed check may leave text highlighted.
+- Media pause uses Windows system media sessions. On Mac it supports already-authorized Music and Spotify instances only. Browser playback on Mac is unsupported. Apps without usable controls may keep playing. Windows checks session state periodically and may miss a quick manual playback change.
+- Settings stay on the current device. Save drafts before quitting. The previews lack publisher signing and Apple notarization. Code updates use a separate Ed25519 signature.
 
 ## Build on Linux
 

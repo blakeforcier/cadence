@@ -20,7 +20,7 @@
 <p align="center"><em>“Let’s meet at the coffee shop on Thursday. Actually, make that Friday at ten.”</em><br>
 Cadence keeps Friday. Choose <strong>Full transcript</strong> to see both dates.</p>
 
-**Windows and Mac** · [Download the desktop preview](https://github.com/blakeforcier/cadence/releases/tag/v0.2.0-preview.2) · [Setup and supported features](desktop/README.md). The demos show the Ubuntu version.
+**Windows and Mac** · [Download the desktop preview](https://github.com/blakeforcier/cadence/releases/tag/v0.2.0-preview.2) · [Setup and supported features](desktop/README.md). Update Preview 2 and open **Settings → Models** for local voice editing, writing styles and multilingual speech. The demos show Ubuntu.
 
 ## Install on Ubuntu
 
