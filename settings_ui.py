@@ -201,18 +201,40 @@ class SettingsWindow(Gtk.Window):
             switch.set_active(shortcuts.enabled())
             switch.set_sensitive(shortcuts.settings() is not None)
         else:
-            switch.set_active(self.owner.settings[key])
+            switch.set_active(bool(self.owner.settings[key]))
         self.switches[key] = switch
         switch.connect("state-set", self.change_setting, key)
         return row(title, subtitle, switch, symbol)
 
+    def sync_memory(self):
+        self.syncing_memory = True
+        try:
+            for key in ("carried_style", "remember_tones"):
+                self.switches[key].set_active(bool(self.owner.settings[key]))
+        finally:
+            self.syncing_memory = False
+
     def change_setting(self, switch, active, key):
-        if active == switch.get_state():
+        if active == switch.get_state() or getattr(self, "syncing_memory", False):
             return False
         try:
             if key == "quick":
                 shortcuts.set_enabled(active)
                 self.message.hide()
+            elif key in ("carried_style", "remember_tones"):
+                changes = {key: active}
+                if key == "carried_style":
+                    style = writing.resolve(self.owner.settings, self.styles.app_id, self.styles.site)
+                    changes[key] = writing.pair(style) if active else None
+                    if active:
+                        changes["remember_tones"] = False
+                elif active:
+                    changes["carried_style"] = None
+                if not self.save(**changes):
+                    switch.set_active(switch.get_state())
+                    return True
+                self.sync_memory()
+                self.refresh_overlay()
             elif not self.save(**{key: active}):
                 switch.set_active(switch.get_state())
                 return True
@@ -517,6 +539,21 @@ class SettingsWindow(Gtk.Window):
             if action == "remove":
                 self.feedback("API key removed. Using on-device processing.")
 
+    def preference_menu(self, title, key, choices):
+        items = list(choices)
+        menu = Gtk.DropDown.new_from_strings(list(choices.values()))
+        menu.update_property([Gtk.AccessibleProperty.LABEL], [title])
+        menu.set_valign(Gtk.Align.CENTER)
+        menu.set_selected(items.index(self.owner.settings[key]))
+
+        def changed(widget, *_):
+            value = items[widget.get_selected()]
+            if value != self.owner.settings[key] and not self.save(**{key: value}):
+                widget.set_selected(items.index(self.owner.settings[key]))
+
+        menu.connect("notify::selected", changed)
+        return menu
+
     def overlay_page(self):
         self.demo_icon = Gtk.Frame()
         self.demo_icon.add_css_class("demo-icon")
@@ -541,7 +578,10 @@ class SettingsWindow(Gtk.Window):
                    row("Accent color", "Used while listening.", palette),
                    self.toggle_row("shimmer", "Voice shimmer", "Gently brighten the pill and screen border as you speak."),
                    self.toggle_row("border", "Screen border", "Light up the edges of the active display."),
-                   self.toggle_row("preview", "Live transcript", "Use Gemini Live captions in Live mode and local recognition otherwise.")),
+                   self.toggle_row("preview", "Live transcript", "Use Gemini Live captions in Live mode and local recognition otherwise."),
+                   row("Live transcript size", "Grow upward, then follow the latest words.",
+                       self.preference_menu("Live transcript size", "caption_lines",
+                                            {n: f"Up to {n} lines" for n in (2, 4, 6, 10)}))),
                    vertical=True, space=22)
 
     def choose_color(self, button, name):
@@ -597,9 +637,13 @@ class SettingsWindow(Gtk.Window):
         self.add_controller(capture)
         self.connect("notify::is-active", lambda *_: self.capture_key.set_active(False))
         return box(group("Across apps",
-                   row("Dictate at the cursor", "Hold to talk or tap once to start and again to finish.", self.key_selector),
+                   row("Dictate at the cursor", "Choose a global shortcut.", self.key_selector),
                    custom,
                    detail("Type a shortcut or record one, then click Apply. Press Esc to cancel capture. Global shortcuts take priority over app shortcuts."),
+                   row("Recording mode", "Tap for hands-free dictation or hold to talk.",
+                       self.preference_menu("Recording mode", "recording_mode",
+                                            {"both": "Tap or hold", "tap": "Tap to start and stop",
+                                             "hold": "Hold to talk only"})),
                    self.toggle_row("quick", "Clipboard shortcut", "Ctrl + Super + Space records into the editor and copies the result.")),
                    group("In the editor",
                          row("Start or finish dictation", "", keycaps("Ctrl", "Space")),

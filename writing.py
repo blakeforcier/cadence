@@ -35,6 +35,11 @@ def normalize(value):
             "note": note[:NOTE_LIMIT] if isinstance(note, str) else ""}
 
 
+def pair(style):
+    clean = normalize(style)
+    return {field: clean[field] for field in ("tone", "emojis")}
+
+
 def resolve(settings, app_id="", host=""):
     sites = settings.get("site_styles", {})
     if host and host in sites:
@@ -43,10 +48,17 @@ def resolve(settings, app_id="", host=""):
     return normalize(overrides.get(app_id, settings.get("style")))
 
 
+def effective(settings, app_id="", host=""):
+    style = resolve(settings, app_id, host)
+    if settings.get("carried_style"):
+        style.update(pair(settings["carried_style"]))
+    return style
+
+
 def tone_label(settings, app_id="", host=""):
     if not settings.get("clean", True):
         return "Verbatim"
-    return resolve(settings, app_id, host)["tone"]
+    return effective(settings, app_id, host)["tone"]
 
 
 def guidance(style):

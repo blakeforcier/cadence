@@ -164,7 +164,7 @@ export default class Dictation {
         try {
             if (!this._child)
                 this._launch();
-            const extra = context ? ' ' + JSON.stringify(context) : '';
+            const extra = context !== null ? ' ' + JSON.stringify(context) : '';
             this._child.get_stdin_pipe().write_all(new TextEncoder().encode(`${action} ${id}${extra}\n`), null);
         } catch (e) {
             console.error(e);
@@ -174,8 +174,8 @@ export default class Dictation {
 
     _key(event) {
         if (event.type() === Clutter.EventType.KEY_RELEASE) {
-            if (this._active && GLib.get_monotonic_time() - this._pressed >= 320000)
-                this._finish();
+            if (this._active)
+                this._releaseKey(this._jobs.get(this._active), GLib.get_monotonic_time() - this._pressed);
             return;
         }
         if (this._active) {
@@ -183,6 +183,17 @@ export default class Dictation {
             return;
         }
         this._begin(false);
+    }
+
+    _releaseKey(job, duration) {
+        // A tap can finish before the worker sends this recording's mode.
+        if (!job.appearance) {
+            job.releaseDuration = duration;
+            return;
+        }
+        const mode = job.appearance.recordingMode;
+        if (mode === 'hold' || (mode !== 'tap' && duration >= 320000))
+            this._finish();
     }
 
     _begin(forceEdit) {
@@ -222,7 +233,7 @@ export default class Dictation {
         this._pressed = GLib.get_monotonic_time();
         this._active = ++this._seq;
         this._jobs.set(this._active, {window: win, moved: false, id: this._active,
-            base, prior, edit});
+            base, prior, edit, app});
         Main.wm.allowKeybinding(CANCEL, Shell.ActionMode.NORMAL);
         this._refresh(true);
         this._send('start', this._active, context);
@@ -260,6 +271,11 @@ export default class Dictation {
         if (msg.kind === 'cloud') {
             job.provider = msg.provider;
             job.appearance = msg.appearance;
+            if (job.id === this._active && job.releaseDuration !== undefined) {
+                const duration = job.releaseDuration;
+                delete job.releaseDuration;
+                this._releaseKey(job, duration);
+            }
             this._refresh();
             return;
         }
@@ -302,7 +318,7 @@ export default class Dictation {
         if (this._jobs.size) {
             const current = this._jobs.get(this._active) ?? this._jobs.values().next().value;
             this._glow ??= new Glow(Main.layoutManager.focusMonitor, cancel => this._finish(cancel), current.edit,
-                (field, value) => this._send(field, current.id, value));
+                (field, value) => this._send(field, current.id, value), current.app);
             this._glow.show(this._active ? 'listening' : 'working', current.provider, current.appearance);
         }
     }

@@ -334,7 +334,7 @@ class Overlay(QWidget):
         self.provider.setAccessibleName(name)
         self.provider.setToolTip(name)
         self.destination.hide()
-        if sys.platform == "win32" and self.owner.destination and integration.bridge:
+        if sys.platform in ("win32", "darwin") and self.owner.destination and integration.bridge:
             image = integration.bridge.window_icon(self.owner.destination)
             if image is not None and not image.isNull():
                 self.destination.setPixmap(QPixmap.fromImage(image))

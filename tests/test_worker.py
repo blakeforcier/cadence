@@ -100,7 +100,9 @@ class WorkerTests(unittest.TestCase):
         style = {"accent": "lilac", "border": False, "shimmer": False}
         with patch("worker.preferences.load", return_value=dict(style, provider="local", words="private")):
             self.record(31, action="cancel")
-        send.assert_any_call("cloud", 31, provider="local", appearance=dict(style, tone="As spoken", emojis="As spoken", tones=list(worker.writing.TONES)))
+        send.assert_any_call("cloud", 31, provider="local", appearance=dict(
+            style, tone="As spoken", emojis="As spoken", tones=list(worker.writing.TONES),
+            recordingMode="both", captionLines=6))
         send.assert_called_with("discard", 31)
 
     @patch("worker.send")
@@ -142,6 +144,31 @@ class WorkerTests(unittest.TestCase):
             self.worker.command('tone 83 "Casual"')
             self.worker.command("cancel 83")
             self.assertEqual(preferences.load()["app_styles"], saved["app_styles"])
+
+    @patch("worker.send")
+    def test_carry_across_apps_and_restore(self, send):
+        with TemporaryDirectory() as folder, patch("preferences.CONFIG", Path(folder) / "prefs"):
+            rule = dict(tone="Formal", emojis="None", note="Preserve names")
+            preferences.save(dict(app_styles={"work.desktop": rule}, recording_mode="tap", caption_lines=10))
+            self.worker.command('start 301 {"appId":"chat.desktop","text":"private"}')
+            self.worker.command('tone 301 "Personal"')
+            self.worker.command('emojis 301 "Light"')
+            self.worker.command('carry 301 true')
+            self.worker.command('emojis 301 "Moderate"')
+            self.worker.command('cancel 301')
+            saved = preferences.load()
+            self.assertEqual(saved["carried_style"], dict(tone="Personal", emojis="Moderate"))
+            self.assertNotIn("private", preferences.CONFIG.read_text())
+            self.assertEqual(worker.writing.effective(saved, "work.desktop"),
+                             dict(tone="Personal", emojis="Moderate", note="Preserve names"))
+            self.worker.command('start 302 {"appId":"work.desktop"}')
+            view = send.call_args.kwargs["appearance"]
+            self.assertEqual((view["tone"], view["emojis"], view["remember"]), ("Personal", "Moderate", "all"))
+            self.assertEqual((view["recordingMode"], view["captionLines"]), ("tap", 10))
+            self.worker.command("carry 302 false")
+            self.assertEqual(send.call_args.kwargs["appearance"]["tone"], "Personal")
+            self.worker.command("cancel 302")
+            self.assertEqual(worker.writing.effective(preferences.load(), "work.desktop"), rule)
 
     @patch("worker.send")
     def test_remember_only_identified_chrome_sites(self, send):

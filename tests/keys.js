@@ -113,18 +113,19 @@
             });
             later(5600, () => {
                 const glow = this._glow;
-                if (!glow.toneMenu.visible && glow.toneIcon.gicon.get_file().get_basename() === 'tone-personal.svg' &&
+                if (glow.toneMenu.visible && glow.toneIcon.gicon.get_file().get_basename() === 'tone-personal.svg' &&
                     glow.caption.text.startsWith('0:03') && !this._jobs.get(this._active).moved)
                     console.log('Cadence live tone change verified');
-                click(glow.tone);
             });
             later(6150, () => click(this._glow.emojiOptions.get('Moderate')));
+            later(6430, () => click(this._glow.memory));
             later(6750, () => {
                 const glow = this._glow;
-                if (!glow.toneMenu.visible && glow.appearance.emojis === 'Moderate')
+                if (glow.toneMenu.visible && glow.appearance.emojis === 'Moderate' && glow.memory.checked)
                     console.log('Cadence emoji level verified');
-                click(glow.accept);
+                click(glow.done);
             });
+            later(7100, () => click(this._glow.accept));
             return;
         }
         if (GLib.getenv('CADENCE_TEST_SITES')) {
@@ -135,6 +136,7 @@
                     if (glow.appearance.tone === 'As spoken' && glow.appearance.remember === 'site') {
                         glow.openTones();
                         glow.options.get(name).emit('clicked', 1);
+                        glow.closeTones();
                     }
                 });
                 later(1450, () => tap(Clutter.KEY_Escape));

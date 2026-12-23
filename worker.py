@@ -49,7 +49,7 @@ class Worker:
                 edit = bool(draft and context.get("edit"))
                 lookup = settings.pop("site_lookup", None)
                 host = lookup.result() if lookup else ""
-                style = writing.resolve(settings, context.get("appId", ""), host)
+                style = writing.effective(settings, context.get("appId", ""), host)
                 for field in ("tone", "emojis"):
                     if field in context:
                         style[field] = context[field]
@@ -86,7 +86,7 @@ class Worker:
     def show_preview(self, ident, text):
         self.previewing = False
         if self.active == ident and text:
-            send("preview", ident, text=text if len(text) <= 140 else "…" + text[-139:])
+            send("preview", ident, text=text[-4096:])
         return False
 
     def tone_scope(self):
@@ -106,15 +106,19 @@ class Worker:
         host = self.site_host
         defaults = {"accent": preferences.DEFAULT_ACCENT, "border": True, "shimmer": True}
         appearance = {k: settings.get(k, v) for k, v in defaults.items()}
+        appearance["captionLines"] = settings.get("caption_lines", 6)
+        appearance["recordingMode"] = settings.get("recording_mode", "both")
         # None means Chrome is still resolving. An empty host uses the app rule.
         if (host is not None or context.get("tone") or context.get("emojis")) and not context.get("edit"):
             appearance["tone"] = context.get("tone") or writing.tone_label(settings, context.get("appId", ""), host)
             if settings.get("clean", True):
                 appearance["tones"] = list(writing.TONES)
-                style = writing.resolve(settings, context.get("appId", ""), host)
+                style = writing.effective(settings, context.get("appId", ""), host)
                 appearance["emojis"] = context.get("emojis", style["emojis"])
                 scope = self.tone_scope()
-                if scope:
+                if settings.get("carried_style"):
+                    appearance["remember"] = "all"
+                elif scope:
                     appearance["remember"] = scope
         send("cloud", ident, provider=settings.get("provider", "local"), appearance=appearance)
         return False
@@ -136,7 +140,7 @@ class Worker:
             interim = self.prepared.preview
             if self.settings.get("preview") and interim and interim != self.last_preview:
                 self.last_preview = interim
-                send("preview", self.active, text=interim if len(interim) <= 140 else "…" + interim[-139:])
+                send("preview", self.active, text=interim[-4096:])
         elif (self.settings.get("preview") and size >= self.next_preview and
                 not self.previewing and not self.jobs.unfinished_tasks and max(meter.levels) > .12):
             self.next_preview = size + engine.RATE * 4
@@ -212,6 +216,27 @@ class Worker:
                 # Use the same lookup as consume(), without waiting on the audio thread.
                 lookup.add_done_callback(lambda future: GLib.idle_add(self.site_ready, ident, future.result()))
             self.timer = GLib.timeout_add(METER_MS, self.tick)
+        elif self.active == ident and action == "carry" and extra:
+            enabled = json.loads(extra[0])
+            context = self.settings["context"]
+            if (type(enabled) is not bool or context.get("edit") or self.site_host is None
+                    or not self.settings.get("clean", True)):
+                return
+            style = writing.effective(self.settings, context.get("appId", ""), self.site_host)
+            # Toggle off for future recordings without changing this recording.
+            for field in ("tone", "emojis"):
+                context.setdefault(field, style[field])
+            pair = writing.pair(context) if enabled else None
+            try:
+                if preferences.carry(pair, explicit=True):
+                    self.settings["carried_style"] = pair
+                    if enabled:
+                        self.settings["remember_tones"] = False
+                else:
+                    send("notice", ident, message="Writing styles are paused.")
+            except OSError:
+                send("notice", ident, message="Could not save your style preference.")
+            self.show_status(ident)
         elif self.active == ident and action in ("tone", "emojis") and extra:
             value = json.loads(extra[0])
             choices = writing.TONES if action == "tone" else writing.EMOJIS
@@ -219,7 +244,17 @@ class Worker:
             if (isinstance(value, str) and value in choices and self.settings.get("clean", True)
                     and not context.get("edit")):
                 context[action] = value
-                if self.tone_scope():
+                if self.settings.get("carried_style"):
+                    pair = dict(self.settings["carried_style"], **{action: value})
+                    try:
+                        if preferences.carry(pair):
+                            self.settings["carried_style"] = pair
+                        else:
+                            context.update(pair)
+                            self.settings["carried_style"] = None
+                    except OSError:
+                        send("notice", ident, message="Could not save the style. It applies to this recording only.")
+                elif self.tone_scope():
                     try:
                         if not preferences.remember_choice(context["appId"], self.site_host, action, value):
                             self.settings["remember_tones"] = False

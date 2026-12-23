@@ -32,7 +32,7 @@ function toneIcon(name) {
 }
 
 export class Glow {
-    constructor(monitor, finish, edit, chooseStyle) {
+    constructor(monitor, finish, edit, chooseStyle, app = null) {
         const {x, y, width, height} = monitor;
         this.root = new St.Widget({x, y, width, height, reactive: false});
         this.rim = new St.Widget({width, height, opacity: 128});
@@ -101,6 +101,11 @@ export class Glow {
         this.cancel = control('Cancel recording', 'window-close-symbolic', () => finish(true));
         this.accept = control('Finish recording', 'object-select-symbolic', () => finish(false), true);
         content.add_child(this.cancel);
+        if (app) {
+            const destination = app.create_icon_texture(20);
+            destination.y_align = Clutter.ActorAlign.CENTER;
+            content.add_child(destination);
+        }
         content.add_child(this.icon);
         content.add_child(this.tone);
         content.add_child(this.caption);
@@ -115,7 +120,8 @@ export class Glow {
         if (!this.tone.reactive || !this.tone.visible)
             return;
         const {tones, tone, remember, emojis} = this.appearance;
-        const title = remember === 'site' ? 'Save style for this website' :
+        const title = remember === 'all' ? 'Tone for this and future dictations' :
+            remember === 'site' ? 'Save style for this website' :
             remember === 'app' ? 'Save style for this app' : 'Style for this recording';
         this.toneMenu.add_child(new St.Label({text: title, style_class: 'cadence-tone-title'}));
         this.options = new Map();
@@ -135,7 +141,6 @@ export class Glow {
                 opacity: selected ? 255 : 0}));
             option.set_child(items);
             option.connect('clicked', () => {
-                this.closeTones();
                 if (!selected || remember)
                     this.chooseStyle('tone', name);
             });
@@ -150,7 +155,6 @@ export class Glow {
                 label: level, x_expand: true, reactive: true, can_focus: false, track_hover: true,
                 checked: emojis === level, accessible_name: 'Emoji level, ' + level});
             option.connect('clicked', () => {
-                this.closeTones();
                 if (level !== emojis || remember)
                     this.chooseStyle('emojis', level);
             });
@@ -158,7 +162,23 @@ export class Glow {
             levels.add_child(option);
         }
         this.toneMenu.add_child(levels);
+        const footer = new St.BoxLayout({style_class: 'cadence-tone-row'});
+        this.memory = new St.Button({style_class: 'cadence-tone-option cadence-emoji-option',
+            reactive: true, can_focus: false, track_hover: true, x_expand: true,
+            checked: remember === 'all', accessible_name: 'Remember across apps'});
+        const memoryLabel = new St.BoxLayout({style_class: 'cadence-tone-items'});
+        memoryLabel.add_child(new St.Icon({icon_size: 16, icon_name: remember === 'all'
+            ? 'object-select-symbolic' : 'radio-symbolic'}));
+        memoryLabel.add_child(new St.Label({text: 'Remember across apps'}));
+        this.memory.set_child(memoryLabel);
+        this.memory.connect('clicked', () => this.chooseStyle('carry', remember !== 'all'));
+        this.done = control('Done', null, () => this.closeTones(), true);
+        footer.add_child(this.memory);
+        footer.add_child(this.done);
+        this.toneMenu.add_child(footer);
         this.toneMenu.show();
+        if (this.preview.visible)
+            this.showPreview(this.previewText);
         this.arrow.icon_name = 'pan-down-symbolic';
         // Keep the application's text field focused. Never grab the keyboard.
         this.outside = global.stage.connect('captured-event', (_stage, event) => {
@@ -178,6 +198,8 @@ export class Glow {
         global.stage.disconnect(this.outside);
         this.toneMenu.hide();
         this.toneMenu.destroy_all_children();
+        if (this.preview.visible)
+            this.showPreview(this.previewText);
         this.options = null;
         this.emojiOptions = null;
         this.arrow.icon_name = 'pan-up-symbolic';
@@ -185,10 +207,28 @@ export class Glow {
     }
 
     showPreview(text) {
-        if (this.state === 'listening') {
-            this.preview.text = text;
-            this.preview.visible = true;
+        if (this.state !== 'listening' || !text)
+            return;
+        this.previewText = text;
+        const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        const menuHeight = this.toneMenu.visible ? this.toneMenu.get_preferred_height(-1)[1] : 0;
+        const space = this.root.height - 112 - menuHeight - 44 * scale;
+        const limit = Math.min(this.appearance?.captionLines ?? 6, Math.max(1, Math.floor(space / (24 * scale))));
+        // Use the actual caption font and Pango's UTF-8 line boundaries.
+        const message = text.trim().replace(/\s+/gu, ' ');
+        const layout = this.preview.clutter_text.get_layout().copy();
+        layout.set_width(440 * scale * Pango.SCALE);
+        layout.set_wrap(Pango.WrapMode.WORD_CHAR);
+        layout.set_ellipsize(Pango.EllipsizeMode.NONE);
+        layout.set_text(message, -1);
+        const start = layout.get_line_count() - limit;
+        if (start > 0) {
+            const offset = layout.get_line_readonly(start).start_index;
+            this.preview.text = new TextDecoder().decode(new TextEncoder().encode(message).subarray(offset));
+        } else {
+            this.preview.text = message;
         }
+        this.preview.visible = Boolean(message);
     }
 
     measure(level) {
@@ -211,7 +251,7 @@ export class Glow {
             }
         }
         this.cancel.visible = this.accept.visible = listening;
-        this.closeTones();
+        const reopen = this.closeTones();
         this.tone.visible = listening && !this.edit;
         const name = appearance?.tone;
         const canChoose = Boolean(appearance?.tones?.includes(name));
@@ -226,6 +266,8 @@ export class Glow {
         this.state = state;
         this.provider = provider;
         this.appearance = appearance;
+        if (reopen && listening && canChoose)
+            this.openTones();
         const accent = Object.hasOwn(accents, appearance?.accent) ? appearance.accent : 'green';
         const tint = listening ? accents[accent] : colors[state];
         // Wait for the recording's preferences before lighting the display.

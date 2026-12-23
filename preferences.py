@@ -32,6 +32,14 @@ def load(*, strict=False):
         saved["accent"] = DEFAULT_ACCENT
     saved["style"] = writing.normalize(saved.get("style"))
     saved["remember_tones"] = saved.get("remember_tones") is True
+    pair = saved.get("carried_style")
+    saved["carried_style"] = None
+    if isinstance(pair, dict) and not saved["remember_tones"]:
+        saved["carried_style"] = writing.pair(pair)
+    if saved.get("recording_mode") not in ("tap", "hold", "both"):
+        saved["recording_mode"] = "both"
+    if saved.get("caption_lines") not in (2, 4, 6, 10):
+        saved["caption_lines"] = 6
     overrides = saved.get("app_styles")
     saved["app_styles"] = {key: writing.normalize(value) for key, value in overrides.items()
                            if key and isinstance(value, dict)} if isinstance(overrides, dict) else {}
@@ -91,5 +99,17 @@ def remember_choice(app_id, host, field, value):
         style = writing.resolve(latest, app_id, host)
         style[field] = value
         rules[host or app_id] = style
+        save(latest)
+        return True
+
+
+def carry(pair, *, explicit=False):
+    """Only an explicit toggle can enable memory after the editor turns it off."""
+    with locked_settings() as latest:
+        if not latest["clean"] or (not explicit and not latest["carried_style"]):
+            return False
+        latest["carried_style"] = writing.pair(pair) if pair else None
+        if pair:
+            latest["remember_tones"] = False
         save(latest)
         return True

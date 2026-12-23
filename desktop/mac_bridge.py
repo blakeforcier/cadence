@@ -120,6 +120,23 @@ def _host(ax, win, obj):
     return ''
 
 
+def window_icon(target):
+    """Use the destination's public app icon, without capturing its window."""
+    from PySide6.QtGui import QImage
+    try:
+        with objc.autorelease_pool():
+            app = A.NSRunningApplication.runningApplicationWithProcessIdentifier_(target[0])
+            icon = app.icon() if app and app.isActive() else None
+            if icon:
+                bitmap = A.NSBitmapImageRep.imageRepWithData_(icon.TIFFRepresentation())
+                if bitmap:
+                    return QImage.fromData(bytes(bitmap.representationUsingType_properties_(
+                        A.NSBitmapImageFileTypePNG, {})), "PNG")
+    except Exception:
+        # An app can exit between shortcut activation and icon lookup.
+        return None
+
+
 def context(target, sites=False, selection=False):
     result = dict(app='', host='', password=False, selected='', field='')
     try:

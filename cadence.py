@@ -92,12 +92,13 @@ class Window(Gtk.ApplicationWindow):
                 latest = preferences.load(strict=True)
             except OSError:
                 return
-        keys = ("app_styles", "site_styles")
+        keys = ("app_styles", "site_styles", "carried_style", "remember_tones")
         if any(self.settings[key] != latest[key] for key in keys):
             self.settings.update({key: latest[key] for key in keys})
             if self.settings_window:
                 page = self.settings_window.styles
                 page.refresh_scopes(page.app_id, page.site)
+                self.settings_window.sync_memory()
                 self.settings_window.refresh_overlay()
 
     def show_settings(self, page="dictation"):
@@ -301,7 +302,7 @@ class Window(Gtk.ApplicationWindow):
         language = "auto" if self.settings["auto"] else "en"
         mode, clean, words = self.mode, self.settings["clean"], self.settings["words"]
         provider = self.settings["provider"]
-        style = writing.resolve(self.settings, writing.EDITOR_ID if mode == "dictate" else "")
+        style = writing.effective(self.settings, writing.EDITOR_ID if mode == "dictate" else "")
         self.work("Applying voice edit…" if mode == "edit" else "Transcribing…",
                   lambda: engine.process(audio, mode, draft, language, clean, words, provider=provider,
                                          prepared=prepared, style=style))

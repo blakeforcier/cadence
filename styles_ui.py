@@ -30,7 +30,10 @@ class WritingStyles(Gtk.Box):
                      if app.get_id() and app.should_show()}
         self.app_id = self.site = ""
         self.append(box(window.toggle_row(
-            "remember_tones", "Remember styles from the pill",
+            "carried_style", "Remember tone and emojis across apps",
+            "Start with the selected style. Change it from the recording pill."),
+            Gtk.Separator(), window.toggle_row(
+            "remember_tones", "Remember separately for each app or website",
             "Save tone and emoji choices for each app or Chrome website."),
             vertical=True, css="settings-card"))
         self.scope = selector("Style for", [])
