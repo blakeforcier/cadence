@@ -187,6 +187,9 @@ class Overlay(QWidget):
             QPushButton:checked {background:#114429;color:#93f8b8;}
             QPushButton#choice {text-align:left;padding:10px;}
             QPushButton#emoji {padding:8px;font-size:13px;}
+            QPushButton#memory {text-align:left;font-size:13px;padding:7px 10px;}
+            QPushButton#done {color:#93f8b8;background:#102e1d;padding:7px 13px;}
+            QPushButton#done:hover {background:#19452c;}
             QPushButton#cancel {border-radius:16px;background:#212522;padding:0;}
             QPushButton#cancel:hover {background:#39433e;}
             QPushButton#finish {border-radius:16px;background:#54e68e;padding:0;}
@@ -225,6 +228,18 @@ class Overlay(QWidget):
                     grid.addWidget(btn, 0, i)
                 self.buttons[field, name] = btn
             menu.addLayout(grid)
+        footer = QHBoxLayout()
+        self.memory = action("Remember across apps", owner.remember_across,
+                             "Use this tone and emoji level on future dictations. Personal instructions stay separate.")
+        self.memory.setObjectName("memory")
+        self.memory.setCheckable(True)
+        self.memory_icons = (symbol("M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18", "#a5b5ab", 2),
+                             symbol("M4 12l5 5L20 6", "#93f8b8", 3))
+        self.done = action("Done", lambda: self.menu(False), "Close choices and keep recording")
+        self.done.setObjectName("done")
+        footer.addWidget(self.memory, 1)
+        footer.addWidget(self.done)
+        menu.addLayout(footer)
         self.pill.layout().addWidget(self.chooser, 0, Qt.AlignHCenter)
 
         self.provider = QLabel()
@@ -286,8 +301,14 @@ class Overlay(QWidget):
         self.tone.setToolTip(f"{tone}  ·  Emoji level {style['emojis']}")
         self.tone.setAccessibleName(f"Change tone, currently {tone}")
         kind, place = integration.scope(self.owner.info)
+        across = self.owner.pref("rememberAcross", False)
+        self.memory.setChecked(across)
+        self.memory.setIcon(self.memory_icons[across])
         title = "Save style for this website" if kind == "site_styles" else "Save style for this app"
-        self.target.setText(title if place and self.owner.pref("remember", False) else "Style for this recording")
+        if across:
+            self.target.setText("Tone for this and future dictations")
+        else:
+            self.target.setText(title if place and self.owner.pref("remember", False) else "Style for this recording")
         self.tone.setVisible(not self.owner.editing)
         self.tone.setEnabled(self.owner.pref("clean"))
         self.arrow.setVisible(self.tone.isEnabled())

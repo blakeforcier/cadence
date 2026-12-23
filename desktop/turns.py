@@ -120,6 +120,11 @@ class Turns:
         self.turn += 1
         self.quick = quick
         self.override = {}
+        # Snapshot just the two choices. Notes still come from the destination,
+        # and queued recordings keep the pair they started with.
+        if self.pref("rememberAcross", False) and self.settings.contains("carriedStyle"):
+            carried = writing.normalize(self.settings.value("carriedStyle"))
+            self.override = {key: carried[key] for key in ("tone", "emojis")}
         self.caption = ""
         self.next_preview = 1.5
         self.edit_cursor = self.draft.textCursor()
@@ -144,6 +149,7 @@ class Turns:
         self.info = {} if self.external else {"app": writing.EDITOR_ID}
         self.capture = None
         self.style = writing.resolve(self.rules, self.info.get("app", ""))
+        self.style.update(self.override)
         if self.external:
             self.capture = integration.snapshot(self.destination, self.sites, self.selection)
         provider = self.provider.currentData()
@@ -192,19 +198,33 @@ class Turns:
             self.editing = self.turn_data["editing"] = True
         self.style = writing.resolve(self.rules, self.info.get("app", ""), self.info.get("host", ""))
         self.style.update(self.override)
-        if self.override and not self.editing:
+        if self.override and not self.editing and not self.pref("rememberAcross", False):
             self.remember()
         self.overlay.style_changed()
 
     def choose(self, key, value):
-        if not self.recording or self.editing:
+        if not self.recording or self.editing or not self.pref("clean"):
             return
         self.override[key] = self.style[key] = value
         self.remember()
         self.overlay.style_changed()
-        self.overlay.menu(False)
+
+    def remember_across(self, enabled):
+        if not self.recording or self.editing or not self.pref("clean"):
+            return
+        self.options.across.setChecked(enabled)
+        if enabled:
+            self.remember()
+        self.overlay.style_changed()
 
     def remember(self):
+        if self.pref("rememberAcross", False):
+            # Save the pair even when the switch is used after both choices.
+            pair = {key: self.style[key] for key in ("tone", "emojis")}
+            self.settings.setValue("carriedStyle", pair)
+            self.options.memory_label()
+            self.override.update(pair)
+            return
         if not self.pref("remember", False):
             return
         kind, place = integration.scope(self.info)

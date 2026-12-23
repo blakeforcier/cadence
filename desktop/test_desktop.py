@@ -375,12 +375,85 @@ class WindowTests(unittest.TestCase):
             w.overlay.menu(True)
             w.overlay.buttons["tone", "Casual"].click()
             w.choose("emojis", "Light")
+            w.overlay.done.click()
             w.escape_turn()
             mic.return_value.stop.assert_called_once_with(True)
             rules = integration.rules(w.settings)
             self.assertEqual(writing.resolve(rules, "chrome.exe", "mail.google.com")["tone"], "Casual")
             self.assertEqual(writing.resolve(rules, "chrome.exe", "messages.google.com")["tone"], "As spoken")
             self.assertEqual(w.options.emojis.currentText(), "Light")
+
+    def test_remember_pair_for_next_app_and_revert(self):
+        w = self.window
+        rules = integration.rules(w.settings)
+        rules["app_styles"]["notes.exe"] = dict(tone="Formal", emojis="None", note="Keep names")
+        integration.save(w.settings, rules)
+        self.native.target.return_value = (400, 101)
+        with patch.object(speech, "Recording") as mic, patch.object(integration, "context") as ctx:
+            mic.return_value.stop.return_value = False
+            w.toggle()
+            o = w.overlay
+            o.menu(True)
+            o.buttons["tone", "Personal"].click()
+            o.buttons["emojis", "Light"].click()
+            self.assertTrue(o.chooser.isVisible())
+            self.assertFalse(w.settings.contains("carriedStyle"))
+            o.memory.click()
+            self.assertTrue(w.options.across.isChecked())
+            self.assertEqual(w.settings.value("carriedStyle"), {"tone":"Personal", "emojis":"Light"})
+            o.done.click()
+            self.assertIsNotNone(w.recording)
+            w.stop(True)
+            ctx.return_value = {"app": "notes.exe", "field": "3"}
+            w.toggle(True)
+            w.got_context((w.turn, w.capture.result(2)))
+            self.assertEqual(w.style, dict(tone="Personal", emojis="Light", note="Keep names"))
+            self.assertTrue(o.memory.isChecked())
+            o.menu(True)
+            o.buttons["emojis", "Moderate"].click()
+            self.assertEqual(w.settings.value("carriedStyle"), {"tone":"Personal", "emojis":"Moderate"})
+            o.memory.click()
+            self.assertFalse(w.settings.contains("carriedStyle"))
+            self.assertEqual(w.style["emojis"], "Moderate")
+            w.stop(True)
+            w.toggle(True)
+            w.got_context((w.turn, w.capture.result(2)))
+            self.assertEqual(w.style, rules["app_styles"]["notes.exe"])
+            self.assertEqual(integration.rules(w.settings), rules)
+            w.stop(True)
+
+    def test_queued_prompt_uses_remembered_pair_and_destination_note(self):
+        w = self.window
+        w.options.across.setChecked(True)
+        w.settings.setValue("carriedStyle", dict(tone="Concise", emojis="Light"))
+        rules = integration.rules(w.settings)
+        rules["style"] = dict(tone="Formal", emojis="None", note="Preserve initials")
+        integration.save(w.settings, rules)
+        with patch.object(speech, "Recording") as mic, patch("desktop.turns.worker"), \
+                patch.object(w.model, "transcript", return_value=("Thanks!", "Thanks!", "Gemini Live")), \
+                patch.object(speech.engine, "apply_style", return_value="Thanks!") as apply:
+            mic.return_value.live = None
+            mic.return_value.stop.return_value = True
+            w.toggle()
+            w.stop()
+            w.settings.setValue("carriedStyle", dict(tone="Casual", emojis="None"))
+            w.process_turn(w.jobs[0])
+            self.assertEqual(apply.call_args.args[1],
+                             dict(tone="Concise", emojis="Light", note="Preserve initials"))
+
+    def test_memory_settings_are_exclusive(self):
+        opts = self.window.options
+        opts.remember.click()
+        opts.tone.setCurrentText("Professional")
+        opts.emojis.setCurrentText("None")
+        opts.across.click()
+        self.assertEqual(opts.store.value("carriedStyle"), dict(tone="Professional", emojis="None"))
+        self.assertFalse(opts.remember.isChecked())
+        self.assertFalse(self.window.pref("remember", False))
+        opts.remember.click()
+        self.assertFalse(opts.across.isChecked())
+        self.assertFalse(opts.store.contains("carriedStyle"))
+        self.assertFalse(self.window.pref("rememberAcross", False))
 
     def test_protected_field_cancels(self):
         w = self.window

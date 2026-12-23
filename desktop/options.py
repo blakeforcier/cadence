@@ -191,7 +191,12 @@ class Options(QDialog):
         self.instructions.setMaxLength(writing.NOTE_LIMIT)
         self.instructions.setPlaceholderText("Personal instructions, e.g. Keep my contractions")
         page.addWidget(self.instructions)
-        self.remember = self.check("remember", "Remember pill choices for the active app or website", False)
+        self.across = self.check("rememberAcross", "Remember tone and emojis across apps", False)
+        self.across.setToolTip("Start with the selected style. Changes in the recording pill carry over until you turn this off.")
+        self.remember = self.check("remember", "Remember choices separately for each app or Chrome site", False)
+        self.across.toggled.connect(self.across_changed)
+        self.remember.toggled.connect(lambda enabled: self.across.setChecked(False) if enabled else None)
+        page.addWidget(self.across)
         page.addWidget(self.remember)
         self.example = QPlainTextEdit()
         self.example.setPlaceholderText("Type a sample message to preview locally")
@@ -207,6 +212,24 @@ class Options(QDialog):
         self.emojis.currentTextChanged.connect(self.save_rule)
         self.instructions.textEdited.connect(self.save_rule)
         self.refresh()
+        self.memory_label()
+
+    def memory_label(self):
+        text = "Remember tone and emojis across apps"
+        if self.across.isChecked() and self.store.contains("carriedStyle"):
+            pair = writing.normalize(self.store.value("carriedStyle"))
+            text += f"  ·  {pair['tone']} / {pair['emojis']}"
+        self.across.setText(text)
+
+    def across_changed(self, enabled):
+        if enabled:
+            self.remember.setChecked(False)
+            if not self.owner.recording:
+                self.store.setValue("carriedStyle", dict(tone=self.tone.currentText(),
+                                                        emojis=self.emojis.currentText()))
+        else:
+            self.store.remove("carriedStyle")
+        self.memory_label()
 
     def place_hint(self):
         names = sorted(set(integration.applications())) if self.kind.currentIndex() else ["mail.google.com", "messages.google.com"]

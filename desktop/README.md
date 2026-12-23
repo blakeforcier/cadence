@@ -45,9 +45,13 @@ The English model still works with no downloads. On Windows, multilingual recogn
 
 ## Writing styles
 
-Choose **Settings → Writing styles → Default style** for all destinations. You can override it for the Cadence editor, an application (Windows executable such as `chrome.exe`, Mac bundle ID such as `com.google.Chrome`) or an exact Chrome hostname like `mail.google.com` or `messages.google.com`. Select **Add**, choose the tone and emoji level and optionally add instructions. **Try style** previews sample text locally. Turn on **Remember pill choices** to save changes from the recording pill.
+Choose **Settings → Writing styles → Default style** for all destinations. You can override it for the Cadence editor, an application (Windows executable such as `chrome.exe`, Mac bundle ID such as `com.google.Chrome`) or an exact Chrome hostname like `mail.google.com` or `messages.google.com`. Select **Add**, choose the tone and emoji level and optionally add instructions. **Try style** previews sample text locally.
 
-Website rules take precedence over app rules. When site rules or remembering are enabled, Cadence checks the active Chrome address through accessibility services and uses only the hostname for matching. If unavailable, the app or default style applies. Cleanup must be enabled for styles. Emoji levels depend on context and may produce no emoji.
+While recording, open the tone icon, choose a tone and emoji level, and turn on **Remember across apps**. **Done** closes the picker and keeps recording. Cadence saves the pair immediately on this computer, even if you later cancel the recording. It uses those choices for future dictations until you change them or turn the switch off. Personal instructions still come from the destination. Switching off keeps the current recording’s choices and restores your usual styles for the next one.
+
+You can also start with a saved style in **Settings → Writing styles**. Select it, then check **Remember tone and emojis across apps**. For separate choices per destination, select **Remember choices separately for each app or Chrome site**. The two memory options are mutually exclusive. Leave both off for one-time changes.
+
+Website rules take precedence over app rules. When site rules or per-site memory are enabled, Cadence checks the active Chrome address through accessibility services and uses only the hostname for matching. If unavailable, the app or default style applies. Cleanup must be enabled for styles. Emoji levels depend on context and may produce no emoji.
 
 ## Processing
 
