@@ -354,7 +354,7 @@ class Overlay(QWidget):
         self.base.accent = QColor("#ffbf63")
         self.base.update()
         self.caption.fit("", 0, 0)
-        self.label.setText("Editing…" if self.owner.editing else "Writing…")
+        self.label.setText("Editing…" if self.owner.editing else "Finalizing…")
         self.update(self.damage)
         self.pill.place(self.monitor)
 

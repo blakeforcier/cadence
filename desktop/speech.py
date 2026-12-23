@@ -21,6 +21,13 @@ LIMIT = 180
 HOLD = .32
 
 
+def quick_light(style, options):
+    """Gemini SMART has already handled punctuation and corrections."""
+    return (options.get("fast_light", False) and options.get("provider") == "live"
+            and options["clean"] and style["tone"] == "As spoken"
+            and style["emojis"] == "Light" and not style["note"].strip())
+
+
 class Gesture:
     def __init__(self):
         self.down = None
@@ -42,6 +49,7 @@ class Recording:
         self.queue = SimpleQueue()
         self.pcm = bytearray()
         self.live = self.prepared = None
+        self.editor = None
         self.defer_live = bool(settings and settings.get("defer_live"))
         self.peak = 0.
         self.stream = sd.RawInputStream(channels=1, dtype="int16", callback=self.capture)
@@ -75,11 +83,29 @@ class Recording:
             self.live.feed(self.pcm, final=final)
         return min(1., (level / 4500) ** .65)
 
+    def prepare_style(self, options, style):
+        if not self.live or self.defer_live or self.peak < 60 or not options["clean"]:
+            return
+        guide = writing.guidance(style)
+        if not guide or quick_light(style, options):
+            self.close_editor()
+        elif not self.editor and models.ready():
+            # The final request always sends the complete prompt. llama.cpp reuses
+            # only the matching prefix if the user changes tone during dictation.
+            prefix = engine.prompt("", words=options["words"], style_guide=guide).rsplit(b"<draft>", 1)[0]
+            self.editor = models.PreparedEditor(prefix)
+
+    def close_editor(self):
+        if self.editor:
+            self.editor.cancel()
+            self.editor = None
+
     def stop(self, cancel=False):
         self.stream.close()
         if not cancel:
             self.drain()
         if cancel or self.peak < 60 or len(self.pcm) < 15000:
+            self.close_editor()
             if self.live:
                 self.live.cancel()
             if self.prepared:
@@ -130,7 +156,7 @@ class Transcriber:
                 backend = recording.prepared
         if backend:
             try:
-                text, raw = backend.dictate(engine.wav_bytes(recording.pcm),
+                text, raw = backend.dictate(None if recording.live else engine.wav_bytes(recording.pcm),
                                             "auto" if auto else "en",
                                             options.get("clean", True) and not options.get("editing"),
                                             words)
@@ -148,14 +174,21 @@ class Transcriber:
         words = options["words"]
         follow = bool(not draft and recent and engine.follow_up(raw))
         if draft or follow:
+            if recording:
+                recording.close_editor()
             return engine.voice_revision(draft or recent, raw, words), raw, status, follow
         if not options["clean"]:
             return raw, raw, status, False
         local = status == "On device" or status.endswith("on-device transcription.")
         try:
+            if status == "Gemini Live" and quick_light(style, options):
+                return writing.apply_emojis(text, "Light"), raw, status, False
             if local and not models.ready() and not writing.guidance(style):
                 return writing.apply_emojis(text, style["emojis"]), raw, status, False
-            text = engine.apply_style(text, style, words, local_cleanup=local)
+            if options.get("on_style") and (local or writing.guidance(style)):
+                options["on_style"]()
+            text = engine.apply_style(text, style, words, local_cleanup=local,
+                                      editor=recording.editor if recording else None)
         except engine.EngineError as exc:
             text = writing.apply_emojis(text, style["emojis"])
             status = f"{status} · {exc}"

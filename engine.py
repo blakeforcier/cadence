@@ -100,13 +100,13 @@ def prompt(text, instruction="", words="", style_guide=""):
     return (body + message("user", draft) + "<|im_start|>assistant\n\n").encode()
 
 
-def revise(text, instruction="", words="", style_guide=""):
+def revise(text, instruction="", words="", style_guide="", *, editor=None):
     data = prompt(text, instruction, words, style_guide)
     if len(data) > 10_000:
         raise EngineError("Select a shorter passage to edit.")
     if sys.platform in ("win32", "darwin"):
         from desktop.models import complete
-        output = complete(data)
+        output = editor.complete(data) if editor else complete(data)
         if not output:
             raise EngineError("No revision returned. Your draft is unchanged.")
         return output
@@ -129,12 +129,12 @@ def prepare(provider):
     return None
 
 
-def apply_style(text, style, words="", *, local_cleanup=False):
+def apply_style(text, style, words="", *, local_cleanup=False, editor=None):
     """Combine cleanup and style in one pass. Already-clean cloud text can skip it."""
     style = writing.normalize(style)
     guide = writing.guidance(style)
     if local_cleanup or guide:
-        text = revise(text, words=words, style_guide=guide)
+        text = revise(text, words=words, style_guide=guide, **({"editor": editor} if editor else {}))
     result = writing.apply_emojis(text, style["emojis"])
     if not result:
         raise EngineError("The writing style left no text.")

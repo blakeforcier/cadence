@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QCompleter, QDialog, QHBoxL
 import engine
 import websites
 import writing
-from desktop import integration, models
+from desktop import integration, models, speech
 
 COLORS = {"Emerald": "#54e68e", "Mint": "#73dec0", "Blue": "#80adf5",
           "Lilac": "#c0a2ff", "Rose": "#ff9eb6", "Amber": "#ffca77"}
@@ -135,6 +135,10 @@ class Options(QDialog):
     def general(self):
         page = self.page("Dictation")
         page.addWidget(self.check("clean", "Clean up speech and apply writing styles"))
+        self.fast_light = self.check("fastLight", "Quick Light emojis in Gemini Live")
+        page.addWidget(self.fast_light)
+        page.addWidget(note("With As spoken and no personal instructions, add Light emojis using simple cues. Turn off for a full rewrite."))
+        page.addWidget(self.check("prepareStyle", "Prepare richer styles while speaking in Gemini Live"))
         page.addWidget(self.check("auto", "Detect spoken language", False))
         page.addWidget(note("Language detection uses the larger model from Models. Leave it off for faster English dictation."))
         if sys.platform in ("darwin", "win32"):
@@ -307,11 +311,13 @@ class Options(QDialog):
             return
         style = dict(tone=self.tone.currentText(), emojis=self.emojis.currentText(),
                      note=self.instructions.text())
+        quick = speech.quick_light(style, dict(fast_light=self.fast_light.isChecked(),
+                                               provider=self.owner.provider.currentData(), clean=True))
         self.try_button.setEnabled(False)
         self.preview.setText("Previewing on device…")
         def run():
             try:
-                if not models.ready() and style["tone"] == "As spoken" and not style["note"]:
+                if quick or (not models.ready() and style["tone"] == "As spoken" and not style["note"]):
                     result = writing.apply_emojis(text, style["emojis"])
                 else:
                     result = engine.apply_style(text, style)

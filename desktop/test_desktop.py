@@ -104,6 +104,86 @@ class SpeechTests(unittest.TestCase):
             self.assertEqual(raw, "Thanks!")
             self.assertIn("No model", status)
 
+    def test_quick_light_preserves_live_words_and_raw_transcript(self):
+        worker = speech.Transcriber()
+        opts = dict(provider="live", clean=True, words="", fast_light=True)
+        style = writing.normalize({"emojis": "Light"})
+        with patch.object(speech.engine, "revise") as revise, patch.object(speech.engine, "wav_bytes") as wav:
+            for message, expected in (("Thanks!", "Thanks! 🙏"), ("Meet at 3.", "Meet at 3."),
+                                      ("Thanks for the hospital update.", "Thanks for the hospital update."),
+                                      ("Thanks! 🚀", "Thanks! 🚀")):
+                rec = Mock(editor=None)
+                rec.live.dictate.return_value = message, message
+                self.assertEqual(worker.process(rec, opts, style), (expected, message, "Gemini Live", False))
+            revise.assert_not_called()
+            wav.assert_not_called()
+
+    def test_quick_light_respects_rewrites_and_local_fallback(self):
+        worker = speech.Transcriber()
+        opts = dict(provider="live", clean=True, words="", fast_light=True)
+        light = writing.normalize({"emojis": "Light"})
+        for style, enabled, status in ((dict(light, note="Keep my abbreviations"), True, "Gemini Live"),
+                                       (dict(light, tone="Personal"), True, "Gemini Live"),
+                                       (dict(light, emojis="Moderate"), True, "Gemini Live"),
+                                       (light, False, "Gemini Live"),
+                                       (light, True, "Offline. Used on-device transcription.")):
+            with self.subTest(style=style, status=status), \
+                    patch.object(worker, "transcript", return_value=("Hi", "Hi", status)), \
+                    patch.object(speech.engine, "revise", return_value="Hello!") as revise:
+                worker.process(None, dict(opts, fast_light=enabled), style)
+                revise.assert_called_once()
+
+    def test_editor_preparation_respects_context_and_style_changes(self):
+        rec = speech.Recording.__new__(speech.Recording)
+        rec.editor, rec.live, rec.peak, rec.defer_live = None, Mock(), 100, True
+        opts = dict(provider="live", clean=True, words="", fast_light=True)
+        style = writing.normalize({"tone": "Formal", "emojis": "Light"})
+        with patch.object(speech.models, "PreparedEditor") as editor, patch.object(speech.models, "ready", return_value=True):
+            rec.prepare_style(opts, style)
+            editor.assert_not_called()
+            rec.defer_live = False
+            rec.prepare_style(opts, style)
+            rec.prepare_style(opts, style)
+            editor.assert_called_once()
+            self.assertIn(writing.TONES["Formal"].encode(), editor.call_args.args[0])
+            rec.prepare_style(opts, dict(style, tone="As spoken"))
+            editor.return_value.cancel.assert_called_once()
+            self.assertIsNone(rec.editor)
+
+    def test_prepared_editor_uses_final_prompt_and_releases_lock(self):
+        from contextlib import contextmanager
+        from threading import Event
+        warmed = Event()
+        def request(prompt, warm=False):
+            if warm:
+                warmed.set()
+            else:
+                return prompt.decode()
+        @contextmanager
+        def server(prepared=None):
+            yield request
+        with patch.object(speech.models, "_server", server):
+            editor = speech.models.PreparedEditor(b"Instructions")
+            self.addCleanup(editor.cancel)
+            self.assertTrue(warmed.wait(2))
+            self.assertEqual(editor.complete(b"Updated instructions and transcript"), "Updated instructions and transcript")
+            self.assertTrue(speech.models._lock.acquire(timeout=2))
+            speech.models._lock.release()
+            warmed.clear()
+            editor = speech.models.PreparedEditor(b"Instructions")
+            self.assertTrue(warmed.wait(2))
+            editor.cancel()
+            self.assertIsNone(editor.result.result(timeout=2))
+            self.assertTrue(speech.models._lock.acquire(timeout=2))
+            speech.models._lock.release()
+
+    def test_warmup_failure_uses_normal_editor(self):
+        with patch.object(speech.models, "_server", side_effect=OSError), \
+                patch.object(speech.models, "complete", return_value="Edited") as fallback:
+            editor = speech.models.PreparedEditor(b"Prefix")
+            self.assertEqual(editor.complete(b"Final prompt"), "Edited")
+            fallback.assert_called_once_with(b"Final prompt")
+
     def test_voice_selection_and_follow_up(self):
         worker = speech.Transcriber()
         with patch.object(worker, "transcript", return_value=("Change blue to green.", "Change blue to green.", "On device")):
@@ -326,7 +406,7 @@ class WindowTests(unittest.TestCase):
         o.thinking()
         self.assertTrue(o.caption.isHidden())
         self.assertTrue(o.stop.isHidden())
-        self.assertEqual(o.label.text(), "Writing…")
+        self.assertEqual(o.label.text(), "Finalizing…")
 
     def test_mac_destination_icon_and_missing_app(self):
         from PySide6.QtGui import QImage

@@ -53,6 +53,13 @@ You can also start with a saved style in **Settings → Writing styles**. Select
 
 Website rules take precedence over app rules. When site rules or per-site memory are enabled, Cadence checks the active Chrome address through accessibility services and uses only the hostname for matching. If unavailable, the app or default style applies. Cleanup must be enabled for styles. Emoji levels depend on context and may produce no emoji.
 
+### Faster Gemini Live dictation
+
+**Finalizing…** means Cadence is waiting for the final transcript. **Styling…** means the on-device writing model is processing it. Two options in **Settings → Dictation** are on by default.
+
+- **Quick Light emojis in Gemini Live** keeps Gemini’s cleaned wording when you use **As spoken** with **Light** and no personal instructions. It uses local cues such as thanks or congratulations to add an emoji. Turn it off for the writing model’s more contextual choices.
+- **Prepare richer styles while speaking in Gemini Live** loads the local editor and processes the instructions during speech. The final transcript and your latest style choices still determine the rewrite. Short recordings may finish before preparation is complete. Turn this off to reduce CPU and memory use while recording.
+
 ## Processing
 
 Click the provider badge or open **Settings → Processing**. **On device** is the default. Cloud options send audio and vocabulary to Google, may incur charges and use separate sign-ins per computer. If a request fails Cadence tries on-device recognition. See [provider details and privacy](../README.md#what-goes-to-google).

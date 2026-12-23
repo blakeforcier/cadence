@@ -46,6 +46,7 @@ class Turns:
         self.turn_data = {}
         self.context_ready.connect(self.got_context)
         self.processed.connect(self.deliver)
+        self.styling.connect(self.show_styling)
         self.caption_ready.connect(self.got_caption)
         self.escape.connect(self.escape_turn)
         self.quick_key.connect(self.quick_record)
@@ -154,7 +155,8 @@ class Turns:
             self.capture = integration.snapshot(self.destination, self.sites, self.selection)
         provider = self.provider.currentData()
         options = dict(provider=provider, clean=self.pref("clean"), auto=self.pref("auto", False), defer_live=self.external,
-                       words=self.settings.value("words", ""), editing=self.editing)
+                       words=self.settings.value("words", ""), editing=self.editing,
+                       fast_light=self.pref("fastLight"), prepare_style=self.pref("prepareStyle"))
         try:
             if provider == "live":
                 if not gemini_live.ADC.is_file():
@@ -242,6 +244,9 @@ class Turns:
         rec = self.recording
         elapsed = time.monotonic() - self.started
         level = rec.drain()
+        if (elapsed >= .6 and self.turn_data["prepare_style"] and not self.editing
+                and not self.jobs and self.turn_data["provider"] == "live"):
+            rec.prepare_style(self.turn_data, self.style)
         self.meter.sample(level)
         self.clock.setText(f"{int(elapsed)//60:02}:{int(elapsed)%60:02}")
         if self.pref("preview"):
@@ -343,7 +348,7 @@ class Turns:
             recent = last["current"] if last else ""
             if job.explicit and recent and not draft:
                 draft = recent
-            options = dict(job.turn_data, editing=bool(draft))
+            options = dict(job.turn_data, editing=bool(draft), on_style=lambda: self.styling.emit(job))
             style = writing.resolve(job.rules, info.get("app", ""), info.get("host", ""))
             style.update(job.override)
             text, raw, status, follow = self.model.process(rec, options, style, draft, recent)
@@ -352,6 +357,14 @@ class Turns:
                         info=info, previous=recent if replace else "", edited=bool(draft or follow))
         except engine.EngineError as exc:
             return {"error": str(exc)}
+        finally:
+            rec.close_editor()
+
+    def show_styling(self, job):
+        if not self.recording and self.jobs and self.jobs[0] is job:
+            self.overlay.label.setText("Styling…")
+            self.overlay.pill.place(self.overlay.monitor)
+            self.status.setText("Applying writing style on device…")
 
     def deliver(self, data):
         if self.recording:

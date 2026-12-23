@@ -183,6 +183,7 @@ class Cadence(Turns, QWidget):
     pressed = Signal(float)
     released = Signal(float)
     processed = Signal(object)
+    styling = Signal(object)
     context_ready = Signal(object)
     caption_ready = Signal(object)
     escape = Signal()
@@ -616,6 +617,8 @@ class Cadence(Turns, QWidget):
         self.stop_updates.set()
         if self.recording:
             self.stop(True)
+        for job in self.jobs:
+            job.recording.close_editor()
         self.end_test()
         self.dismiss()
         self.review.hide()

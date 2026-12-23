@@ -1,4 +1,6 @@
 """Optional local model downloads and a private, short-lived llama.cpp backend."""
+from concurrent.futures import Future
+from contextlib import contextmanager
 import hashlib
 from http.client import HTTPConnection
 import json
@@ -12,7 +14,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from threading import Lock
+from threading import Event, Lock, Thread
 from urllib.request import urlopen
 import zipfile
 
@@ -84,7 +86,75 @@ def install(kind, progress):
     download(EDITOR_URL, EDITOR, "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597", progress)
 
 
+class PreparedEditor:
+    """Warm one isolated editor with instructions only, for one recording."""
+    def __init__(self, prefix):
+        self.prompt = None
+        self.submitted = Event()
+        self.result = Future()
+        self.proc = None
+        self.closed = Event()
+        Thread(target=self._run, args=(prefix,), daemon=True).start()
+
+    def _run(self, prefix):
+        # Never queue speculative work ahead of another recording.
+        if not _lock.acquire(blocking=False):
+            self.result.set_result(None)
+            return
+        generating = False
+        try:
+            with _server(self) as request:
+                request(prefix, warm=True)
+                if not self.submitted.wait(240) or self.closed.is_set():
+                    self.result.set_result(None)
+                    return
+                generating = True
+                self.result.set_result(request(self.prompt))
+        except Exception as exc:
+            # A failed preparation must not lose the actual edit. Fall back to
+            # the usual one-shot editor unless generation already started.
+            if not generating:
+                self.result.set_result(None)
+            elif not self.result.done():
+                self.result.set_exception(exc)
+        finally:
+            _lock.release()
+
+    def complete(self, prompt):
+        from engine import EngineError
+        if self.closed.is_set():
+            raise EngineError("Local edit canceled.")
+        self.prompt = prompt
+        self.submitted.set()
+        try:
+            output = self.result.result(timeout=300)
+        except TimeoutError:
+            self.cancel()
+            raise EngineError("Local edit timed out.") from None
+        if self.closed.is_set():
+            raise EngineError("Local edit canceled.")
+        if output is None:
+            return complete(prompt)
+        return output
+
+    def cancel(self):
+        self.closed.set()
+        self.submitted.set()
+        proc = self.proc
+        if proc and not self.result.done() and proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
+
 def complete(prompt):
+    with _lock, _server() as request:
+        return request(prompt)
+
+
+@contextmanager
+def _server(prepared=None):
     """Pass no draft via argv or disk. Discover the OS-assigned port from our child."""
     from engine import EngineError
     if not ready():
@@ -93,10 +163,9 @@ def complete(prompt):
     env["LLAMA_API_KEY"] = secrets.token_hex(32)
     cmd = [str(SERVER), "-m", str(EDITOR), "--host", "127.0.0.1", "--port", "0",
            "-c", "8192", "-t", "6", "-np", "1", "--no-warmup", "--no-webui"]
-    with _lock:
+    try:
         # Only the startup log is read. Route all later output into an anonymous pipe.
-        import threading
-        port, started = [], threading.Event()
+        port, started = [], Event()
         try:
             proc = subprocess.Popen(cmd, cwd=RUNTIME, env=env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -113,28 +182,36 @@ def complete(prompt):
                         started.set()
             started.set()
 
-        thread = threading.Thread(target=drain, daemon=True)
+        thread = Thread(target=drain, daemon=True)
         thread.start()
         try:
+            if prepared:
+                prepared.proc = proc
+                if prepared.closed.is_set():
+                    raise EngineError("Local edit canceled.")
             if not started.wait(60) or not port or proc.poll() is not None:
                 raise EngineError("Local editor could not load. Check available memory.")
-            conn = HTTPConnection("127.0.0.1", port[0], timeout=180)
-            try:
-                body = dict(prompt=prompt.decode(), temperature=0, n_predict=3072, cache_prompt=False)
-                conn.request("POST", "/completion", json.dumps(body).encode(), {
-                    "Authorization": "Bearer " + env["LLAMA_API_KEY"], "Content-Type": "application/json"})
-                response = conn.getresponse()
-                data = json.loads(response.read(128 * 1024))
-                if response.status != 200 or data.get("stop_type") not in ("eos", "word"):
-                    raise EngineError("The edit was incomplete. Try a shorter passage.")
-                return data["content"].strip()
-            finally:
-                conn.close()
-        except (OSError, ValueError, KeyError, TypeError):
-            raise EngineError("The local editor could not finish the edit.") from None
+
+            def request(prompt, warm=False):
+                conn = HTTPConnection("127.0.0.1", port[0], timeout=180)
+                try:
+                    body = dict(prompt=prompt.decode(), temperature=0, n_predict=0 if warm else 3072,
+                                cache_prompt=prepared is not None)
+                    conn.request("POST", "/completion", json.dumps(body).encode(), {
+                        "Authorization": "Bearer " + env["LLAMA_API_KEY"], "Content-Type": "application/json"})
+                    response = conn.getresponse()
+                    data = json.loads(response.read(128 * 1024))
+                    if response.status != 200 or (not warm and data.get("stop_type") not in ("eos", "word")):
+                        raise EngineError("The edit was incomplete. Try a shorter passage.")
+                    return data["content"].strip()
+                finally:
+                    conn.close()
+            yield request
         finally:
             if proc.poll() is None:
                 proc.kill()
             proc.wait()
             thread.join(timeout=2)
             proc.stdout.close()
+    except (OSError, ValueError, KeyError, TypeError):
+        raise EngineError("The local editor could not finish the edit.") from None
