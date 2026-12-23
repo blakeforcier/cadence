@@ -291,7 +291,9 @@ export default class Dictation {
         }
         if (this._active === msg.id)
             this._endCapture();
-        if (msg.kind !== 'working')
+        if (msg.kind === 'styling')
+            job.styling = true;
+        else if (msg.kind !== 'working')
             this._jobs.delete(msg.id);
         if (msg.kind === 'error') {
             this._error(msg.message);
@@ -319,7 +321,8 @@ export default class Dictation {
             const current = this._jobs.get(this._active) ?? this._jobs.values().next().value;
             this._glow ??= new Glow(Main.layoutManager.focusMonitor, cancel => this._finish(cancel), current.edit,
                 (field, value) => this._send(field, current.id, value), current.app);
-            this._glow.show(this._active ? 'listening' : 'working', current.provider, current.appearance);
+            const state = this._active ? 'listening' : current.styling ? 'styling' : 'working';
+            this._glow.show(state, current.provider, current.appearance);
         }
     }
 

@@ -267,7 +267,10 @@ class WritingStyles(Gtk.Box):
 
         def preview():
             try:
-                result = engine.apply_style(text, style, settings["words"], local_cleanup=True)
+                if settings["provider"] == "live" and settings["fast_light"] and writing.quick_light(style):
+                    result = writing.apply_emojis(text, "Light")
+                else:
+                    result = engine.apply_style(text, style, settings["words"], local_cleanup=True)
             except engine.EngineError as exc:
                 result = str(exc)
             GLib.idle_add(done, result)

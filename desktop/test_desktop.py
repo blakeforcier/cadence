@@ -8,6 +8,7 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 from desktop import app, speech, integration
 import writing
+import editor_server
 
 
 class SpeechTests(unittest.TestCase):
@@ -138,7 +139,7 @@ class SpeechTests(unittest.TestCase):
         rec.editor, rec.live, rec.peak, rec.defer_live = None, Mock(), 100, True
         opts = dict(provider="live", clean=True, words="", fast_light=True)
         style = writing.normalize({"tone": "Formal", "emojis": "Light"})
-        with patch.object(speech.editor_server, "PreparedEditor") as editor, patch.object(speech.models, "ready", return_value=True):
+        with patch.object(editor_server, "PreparedEditor") as editor, patch.object(speech.models, "ready", return_value=True):
             rec.prepare_style(opts, style)
             editor.assert_not_called()
             rec.defer_live = False
@@ -162,25 +163,25 @@ class SpeechTests(unittest.TestCase):
         @contextmanager
         def server(prepared=None):
             yield request
-        with patch.object(speech.editor_server, "_server", server):
-            editor = speech.editor_server.PreparedEditor(b"Instructions")
+        with patch.object(editor_server, "_server", server):
+            editor = editor_server.PreparedEditor(b"Instructions")
             self.addCleanup(editor.cancel)
             self.assertTrue(warmed.wait(2))
             self.assertEqual(editor.complete(b"Updated instructions and transcript"), "Updated instructions and transcript")
-            self.assertTrue(speech.editor_server._lock.acquire(timeout=2))
-            speech.editor_server._lock.release()
+            self.assertTrue(editor_server._lock.acquire(timeout=2))
+            editor_server._lock.release()
             warmed.clear()
-            editor = speech.editor_server.PreparedEditor(b"Instructions")
+            editor = editor_server.PreparedEditor(b"Instructions")
             self.assertTrue(warmed.wait(2))
             editor.cancel()
             self.assertIsNone(editor.result.result(timeout=2))
-            self.assertTrue(speech.editor_server._lock.acquire(timeout=2))
-            speech.editor_server._lock.release()
+            self.assertTrue(editor_server._lock.acquire(timeout=2))
+            editor_server._lock.release()
 
     def test_warmup_failure_uses_normal_editor(self):
-        with patch.object(speech.editor_server, "_server", side_effect=OSError), \
-                patch.object(speech.editor_server, "complete", return_value="Edited") as fallback:
-            editor = speech.editor_server.PreparedEditor(b"Prefix")
+        with patch.object(editor_server, "_server", side_effect=OSError), \
+                patch.object(editor_server, "complete", return_value="Edited") as fallback:
+            editor = editor_server.PreparedEditor(b"Prefix")
             self.assertEqual(editor.complete(b"Final prompt"), "Edited")
             fallback.assert_called_once_with(b"Final prompt")
 

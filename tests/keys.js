@@ -32,6 +32,10 @@
         this._message = msg => {
             handle(msg);
             const glow = this._glow;
+            if (GLib.getenv('CADENCE_TEST_TONE') && msg.kind === 'working' && glow.caption.text === 'Finalizing…')
+                console.log('Cadence finalization verified');
+            if (GLib.getenv('CADENCE_TEST_TONE') && msg.kind === 'styling' && glow.caption.text === 'Styling…')
+                console.log('Cadence styling verified');
             if (GLib.getenv('CADENCE_TEST_LIVE') && msg.id === 2 && msg.kind === 'preview' &&
                 glow.preview.visible && glow.preview.text === 'Live sample' &&
                 glow.tone.visible && glow.tone.reactive &&

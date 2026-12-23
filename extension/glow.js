@@ -269,7 +269,7 @@ export class Glow {
         if (reopen && listening && canChoose)
             this.openTones();
         const accent = Object.hasOwn(accents, appearance?.accent) ? appearance.accent : 'green';
-        const tint = listening ? accents[accent] : colors[state];
+        const tint = listening ? accents[accent] : state === 'error' ? colors.error : colors.working;
         // Wait for the recording's preferences before lighting the display.
         this.rim.visible = (!listening || appearance !== null) && appearance?.border !== false;
         this.rim.style = `border: 2px solid ${tint};`;
@@ -307,7 +307,7 @@ export class Glow {
     }
 
     frame() {
-        let text = this.state === 'error' ? 'Error' : 'Writing…';
+        let text = this.state === 'error' ? 'Error' : this.state === 'styling' ? 'Styling…' : 'Finalizing…';
         if (this.state === 'listening') {
             const now = GLib.get_monotonic_time();
             const seconds = Math.floor((now - this.start) / 1e6);

@@ -9,7 +9,6 @@ import soxr
 from threading import Lock
 
 import engine
-import editor_server
 import gemini
 import antigravity_acp
 import writing
@@ -24,7 +23,7 @@ HOLD = .32
 
 def quick_light(style, options):
     """Gemini SMART has already handled punctuation and corrections."""
-    return (options.get("fast_light", False) and options.get("provider") == "live"
+    return (options.get("fast_light", True) and options.get("provider") == "live"
             and options["clean"] and writing.quick_light(style))
 
 
@@ -86,14 +85,8 @@ class Recording:
     def prepare_style(self, options, style):
         if not self.live or self.defer_live or self.peak < 60 or not options["clean"]:
             return
-        guide = writing.guidance(style)
-        if not guide or quick_light(style, options):
-            self.close_editor()
-        elif not self.editor and models.ready():
-            # The final request always sends the complete prompt. llama.cpp reuses
-            # only the matching prefix if the user changes tone during dictation.
-            prefix = engine.prompt("", words=options["words"], style_guide=guide).rsplit(b"<draft>", 1)[0]
-            self.editor = editor_server.PreparedEditor(prefix)
+        if self.editor or (not quick_light(style, options) and writing.guidance(style) and models.ready()):
+            self.editor = engine.prepare_live_style(self.editor, options, style)
 
     def close_editor(self):
         if self.editor:

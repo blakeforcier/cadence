@@ -32,6 +32,8 @@ def load(*, strict=False):
         saved["accent"] = DEFAULT_ACCENT
     saved["style"] = writing.normalize(saved.get("style"))
     saved["remember_tones"] = saved.get("remember_tones") is True
+    for key in ("fast_light", "prepare_style"):
+        saved[key] = saved.get(key, True) is True
     pair = saved.get("carried_style")
     saved["carried_style"] = None
     if isinstance(pair, dict) and not saved["remember_tones"]:

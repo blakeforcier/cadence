@@ -162,5 +162,7 @@ if [[ -n ${CADENCE_TEST_TONE:-} ]]; then
     grep "Cadence tone choices verified" "$tmp/log"
     grep "Cadence live tone change verified" "$tmp/log"
     grep "Cadence emoji level verified" "$tmp/log"
+    grep "Cadence finalization verified" "$tmp/log"
+    grep "Cadence styling verified" "$tmp/log"
     grep -Fx "Wayland test passed Wikipedia Personal thanks 🙏" "$tmp/log"
 fi

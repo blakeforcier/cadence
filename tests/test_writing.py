@@ -67,6 +67,42 @@ class WritingTests(unittest.TestCase):
                 self.assertEqual(text, expected)
             run.assert_not_called()
 
+    def test_quick_light_only_for_clean_live_without_extra_instructions(self):
+        live, progress = Mock(), Mock()
+        live.dictate.return_value = ("Thanks!", "Thanks!")
+        light = dict(emojis="Light")
+        with patch("engine.revise", return_value="Rewritten") as revise:
+            opts = dict(provider="live", prepared=live, on_style=progress)
+            result = engine.process(b"", "quick", style=light, **opts)
+            self.assertEqual(result, ("Thanks! 🙏", "Thanks!", None))
+            revise.assert_not_called()
+            progress.assert_not_called()
+            for style, enabled in [(light, False), (dict(light, tone="Formal"), True),
+                                   (dict(light, note="Keep names."), True), (dict(emojis="Moderate"), True)]:
+                result = engine.process(b"", "quick", style=style, fast_light=enabled, **opts)
+                self.assertEqual(result, ("Rewritten", "Thanks!", None))
+            self.assertEqual(progress.call_count, 4)
+            self.assertEqual(revise.call_count, 4)
+            live.dictate.side_effect = gemini_live.LiveError("Offline")
+            with patch("engine.transcribe", return_value="Thanks"):
+                self.assertEqual(engine.process(b"", "quick", style=light, **opts)[0], "Rewritten")
+
+    def test_style_preparation_uses_final_tone_and_cancels_when_unneeded(self):
+        settings = dict(words="Cadence", clean=True, prepare_style=False)
+        style = writing.normalize(dict(tone="Formal", emojis="Light"))
+        with patch("editor_server.PreparedEditor") as prepare:
+            self.assertIsNone(engine.prepare_live_style(None, settings, style))
+            prepare.assert_not_called()
+            settings["prepare_style"] = True
+            editor = engine.prepare_live_style(None, settings, style)
+            self.assertIn(b"Cadence", prepare.call_args.args[0])
+            editor.complete.return_value = "Rewritten"
+            engine.apply_style("My message", dict(style, tone="Personal"), editor=editor)
+            self.assertIn(writing.TONES["Personal"].encode(), editor.complete.call_args.args[0])
+            self.assertIn(b"My message", editor.complete.call_args.args[0])
+            self.assertIsNone(engine.prepare_live_style(editor, settings, dict(style, tone="As spoken")))
+            editor.cancel.assert_called_once()
+
     def test_live_fallback_and_local_cleanup_are_one_pass(self):
         live = Mock()
         live.dictate.side_effect = gemini_live.LiveError("Offline")

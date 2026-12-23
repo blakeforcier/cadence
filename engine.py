@@ -137,6 +137,21 @@ def prepare(provider):
     return None
 
 
+def prepare_live_style(editor, settings, style):
+    """Prepare only the instructions. The full final prompt still wins."""
+    enabled = settings.get("prepare_style", True) and settings["clean"]
+    guide = writing.guidance(style) if enabled else ""
+    if not guide or (settings.get("fast_light", True) and writing.quick_light(style)):
+        if editor:
+            editor.cancel()
+        return None
+    if editor is None:
+        from editor_server import PreparedEditor
+        prefix = prompt("", words=settings["words"], style_guide=guide).rsplit(b"<draft>", 1)[0]
+        editor = PreparedEditor(prefix)
+    return editor
+
+
 def apply_style(text, style, words="", *, local_cleanup=False, editor=None):
     """Combine cleanup and style in one pass. Already-clean cloud text can skip it."""
     style = writing.normalize(style)
@@ -158,6 +173,8 @@ def process(audio, mode, draft="", language="en", clean=True, words="", provider
             text, heard = backend.dictate(audio, language, clean and mode != "edit", words)
         except (gemini.GeminiError, gemini_live.LiveError, antigravity_acp.AntigravityError) as exc:
             # Preserve the recording without ever retrying a paid request.
+            if editor:
+                editor.cancel()
             text, heard, warning = process(audio, mode, draft, language, clean, words, style=style,
                                            check_follow_up=check_follow_up, on_style=on_style)
             return text, heard, f"{exc} {warning or 'Processed on device instead.'}"
@@ -170,6 +187,8 @@ def process(audio, mode, draft="", language="en", clean=True, words="", provider
     # The worker applies a follow-up to the previous insertion. Don't rewrite
     # the editing command or spend a second model pass styling it.
     if not clean or (check_follow_up and follow_up(heard)):
+        if editor:
+            editor.cancel()
         return heard, heard, None
     style = writing.normalize(style)
     if backend and provider == "live" and fast_light and writing.quick_light(style):

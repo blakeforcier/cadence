@@ -270,6 +270,19 @@ class DesktopTest(unittest.TestCase):
         self.assertEqual(page.app_id, "")
         w.settings_window.close()
 
+    def test_live_speed_settings(self):
+        w = self.win
+        w.show_settings("dictation")
+        dialog = w.settings_window
+        for key in ("prepare_style", "fast_light"):
+            switch = dialog.switches[key]
+            self.assertTrue(switch.get_active())
+            switch.set_active(False)
+            self.assertFalse(preferences.load()[key])
+            switch.set_active(True)
+            self.assertTrue(preferences.load()[key])
+        dialog.close()
+
     def test_cross_app_memory(self):
         w = self.win
         w.show_settings("styles")

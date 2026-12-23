@@ -72,7 +72,7 @@ Give Gmail a professional tone and keep Messages casual. Choose the color of the
 ## Dictate at the cursor
 
 1. Put the cursor in a text field. Hold **F10**, speak, then release. For hands-free recording, tap **F10** once to start and again to finish.
-2. The pill shows the destination app icon when available, the speech provider, tone and timer. A thin green line marks the active display while recording. The edges and the timer pill brighten gently as you speak and fade during pauses. The animation follows microphone volume without changing the recorded audio. Click ✓ to finish or × to cancel. The timer changes to “Writing…” during processing. Red signals an error. **Esc** cancels while recording. Clips shorter than half a second are discarded.
+2. The pill shows the destination app icon when available, the speech provider, tone and timer. A thin green line marks the active display while recording. The edges and the timer pill brighten gently as you speak and fade during pauses. The animation follows microphone volume without changing the recorded audio. Click ✓ to finish or × to cancel. After you finish, **Finalizing…** means Cadence is waiting for the transcript. **Styling…** means the local writing model is rewriting it. Red signals an error. **Esc** cancels while recording. Clips shorter than half a second are discarded.
 3. Stay in the original window for automatic insertion. Review what was inserted and send it yourself. You can start another recording while the previous one is processing. Cadence processes recordings in order.
 4. If you switch windows, a review card offers **Insert**, **Copy**, or **Discard**. Insert refocuses the original window. Multiline text and incomplete cleanup also go to review.
 
@@ -87,6 +87,8 @@ Click the green waveform on the right of the top bar to open Cadence or its **Se
 Click the gear in Cadence or press **Ctrl+,**. Changes save automatically. Press **Esc** to return to the editor.
 
 - **Dictation** lets you adjust cleanup and language detection. English is the default. Click **Test mic** to see your input level for up to ten seconds. Leaving the page stops the test. Test audio stays in memory and is discarded without transcription.
+- **Quick Light emojis in Gemini Live** keeps Gemini’s cleaned wording with **As spoken**, **Light** and no personal instructions. It adds emojis using simple local cues such as thanks or congratulations. Turn this off for a full rewrite.
+- **Prepare richer styles while speaking in Gemini Live** starts the local writing model during speech and prepares the instructions. Short recordings can finish before it is ready. Turn this off to save memory and processing power during recording. Both speed options are on by default under **Settings → Dictation**.
 - **Pause media while recording** is on by default under **Settings → Dictation**. Cadence pauses playing music or videos through Ubuntu’s MPRIS media controls. When recording ends or is canceled, it resumes only players it paused that still report the same paused track. The mic test leaves playback alone. Sites and apps without media controls may keep playing.
 - **Writing styles** sets the tone, emoji level and personal instructions for new dictation. Choose a default or customize an app or website.
 - **Processing** selects Gemini Live, on-device models, Antigravity or the Gemini API. The provider badge in the editor opens this page directly.

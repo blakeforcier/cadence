@@ -25,6 +25,7 @@ class Window(Gtk.ApplicationWindow):
         super().__init__(application=app, title="Cadence", default_width=650, default_height=645)
         self.add_css_class("cadence")
         self.recorder = Recorder()
+        self.editor = None
         self.phase = "idle"
         self.mode = "dictate"
         self.tick_id = self.notice_id = 0
@@ -256,6 +257,10 @@ class Window(Gtk.ApplicationWindow):
         self.timer.set_text(f"{elapsed//60:02}:{elapsed%60:02}")
         if self.settings["provider"] == "live":
             self.prepared.feed(self.recorder.pcm)
+            if (self.mode != "edit" and len(self.recorder.pcm) >= engine.RATE * 1.2
+                    and self.recorder.meter.peak >= 55):
+                style = writing.effective(self.settings, writing.EDITOR_ID if self.mode == "dictate" else "")
+                self.editor = engine.prepare_live_style(self.editor, self.settings, style)
             preview = self.prepared.preview[-120:]
             if self.settings["preview"] and preview and self.notice.get_text() != preview:
                 self.tell(preview)
@@ -270,6 +275,9 @@ class Window(Gtk.ApplicationWindow):
 
     def cancel(self):
         if self.phase == "recording":
+            if self.editor:
+                self.editor.cancel()
+                self.editor = None
             self.tell()
             self.stop_timer()
             if self.prepared:
@@ -294,6 +302,9 @@ class Window(Gtk.ApplicationWindow):
             self.tell()
             audio = self.recorder.finish(prepared if self.settings["provider"] == "live" else None)
         except engine.EngineError as exc:
+            if self.editor:
+                self.editor.cancel()
+                self.editor = None
             if prepared:
                 prepared.cancel()
             self.phase = "idle"
@@ -305,9 +316,17 @@ class Window(Gtk.ApplicationWindow):
         mode, clean, words = self.mode, self.settings["clean"], self.settings["words"]
         provider = self.settings["provider"]
         style = writing.effective(self.settings, writing.EDITOR_ID if mode == "dictate" else "")
-        self.work("Applying voice edit…" if mode == "edit" else "Transcribing…",
-                  lambda: engine.process(audio, mode, draft, language, clean, words, provider=provider,
-                                         prepared=prepared, style=style))
+        editor, self.editor = self.editor, None
+        def process():
+            try:
+                return engine.process(audio, mode, draft, language, clean, words, provider=provider,
+                                      prepared=prepared, style=style, editor=editor,
+                                      fast_light=self.settings["fast_light"],
+                                      on_style=lambda: GLib.idle_add(self.state.set_text, "Styling…"))
+            finally:
+                if editor:
+                    editor.cancel()
+        self.work("Applying voice edit…" if mode == "edit" else "Finalizing…", process)
 
     def edit(self, instruction):
         if self.phase != "idle":

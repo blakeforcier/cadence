@@ -24,10 +24,20 @@ def send_result(ident, text, heard, warning, edit):
     return False
 
 
+def recording_style(settings, host):
+    context = settings["context"]
+    style = writing.effective(settings, context.get("appId", ""), host)
+    for field in ("tone", "emojis"):
+        if field in context:
+            style[field] = context[field]
+    return style
+
+
 class Worker:
     def __init__(self, recorder):
         self.recorder = recorder
         self.active = None
+        self.editor = None
         self.previewing = False
         self.jobs = Queue()
         self.sites = ThreadPoolExecutor(max_workers=2, thread_name_prefix="website")
@@ -36,11 +46,14 @@ class Worker:
 
     def consume(self):
         while True:
-            ident, audio, settings, prepared = self.jobs.get()
+            ident, audio, settings, prepared, editor = self.jobs.get()
             try:
                 provider = settings.get("provider", "local")
                 if provider != "local" and preferences.load()["provider"] != provider:
                     provider = "local"
+                    if editor:
+                        editor.cancel()
+                        editor = None
                     if prepared:
                         prepared.cancel()
                         prepared = None
@@ -49,15 +62,13 @@ class Worker:
                 edit = bool(draft and context.get("edit"))
                 lookup = settings.pop("site_lookup", None)
                 host = lookup.result() if lookup else ""
-                style = writing.effective(settings, context.get("appId", ""), host)
-                for field in ("tone", "emojis"):
-                    if field in context:
-                        style[field] = context[field]
+                style = recording_style(settings, host)
                 text, heard, warning = engine.process(
                     audio, "edit" if edit else "quick", draft=draft if edit else "",
                     language="auto" if settings["auto"] else "en", clean=settings["clean"],
                     words=settings["words"], provider=provider, prepared=prepared,
-                    style=style,
+                    style=style, fast_light=settings.get("fast_light", True), editor=editor,
+                    on_style=lambda: GLib.idle_add(send, "styling", ident),
                     check_follow_up=bool(draft and not edit))
                 if draft and not edit and engine.follow_up(heard):
                     text = engine.voice_revision(draft, heard, settings["words"])
@@ -71,7 +82,9 @@ class Worker:
             except Exception:
                 GLib.idle_add(lambda i=ident: send("error", i, message="Dictation failed."))
             finally:
-                del audio, prepared, settings
+                if editor:
+                    editor.cancel()
+                del audio, prepared, settings, editor
                 draft = context = text = heard = lookup = host = style = None
                 self.jobs.task_done()
 
@@ -137,6 +150,10 @@ class Worker:
         size = len(self.recorder.pcm)
         if self.settings.get("provider") == "live":
             self.prepared.feed(self.recorder.pcm)
+            if (not self.jobs.unfinished_tasks and size >= engine.RATE * 1.2 and meter.peak >= 55
+                    and self.site_host is not None and not self.settings["context"].get("edit")):
+                self.editor = engine.prepare_live_style(
+                    self.editor, self.settings, recording_style(self.settings, self.site_host))
             interim = self.prepared.preview
             if self.settings.get("preview") and interim and interim != self.last_preview:
                 self.last_preview = interim
@@ -159,9 +176,12 @@ class Worker:
         GLib.source_remove(self.timer)
         self.recorder.stop()
         prepared, self.prepared = self.prepared, None
+        editor, self.editor = self.editor, None
         settings, self.settings = self.settings, None
         self.site_host = None
         if cancel or error or len(self.recorder.pcm) < engine.RATE:
+            if editor:
+                editor.cancel()
             if prepared:
                 prepared.cancel()
             self.recorder.pcm.clear()
@@ -173,12 +193,14 @@ class Worker:
         try:
             audio = self.recorder.finish(prepared) if settings.get("provider") == "live" else self.recorder.finish()
         except engine.EngineError as exc:
+            if editor:
+                editor.cancel()
             if prepared:
                 prepared.cancel()
             send("error", ident, message=str(exc))
             return
         send("working", ident)
-        self.jobs.put((ident, audio, settings, prepared))
+        self.jobs.put((ident, audio, settings, prepared, editor))
 
     def command(self, line):
         action, ident, *extra = line.split(maxsplit=2)
@@ -275,6 +297,8 @@ class Worker:
         self.loop.run()
         if self.active is not None and self.prepared:
             self.prepared.cancel()
+        if self.editor:
+            self.editor.cancel()
         self.recorder.stop()
 
 
