@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import sys
 import subprocess
 import tempfile
 from threading import Thread
@@ -25,6 +26,13 @@ LIMIT = 16 * 1024 * 1024
 def executable():
     # GNOME Shell may inherit a shorter PATH than an interactive terminal.
     cli = shutil.which("agy") or shutil.which(str(Path.home() / ".local/bin/agy"))
+    if not cli and sys.platform in ("win32", "darwin"):
+        for folder in (Path.home() / ".local/bin", Path.home() / ".antigravity/bin",
+                       Path("/opt/homebrew/bin"), Path("/usr/local/bin")):
+            candidate = folder / ("agy.exe" if os.name == "nt" else "agy")
+            if candidate.is_file():
+                cli = str(candidate)
+                break
     if not cli:
         raise AntigravityError("Install Google Antigravity CLI and run agy login.")
     return cli
@@ -41,7 +49,8 @@ def environment():
 def check_login():
     cli = executable()
     try:
-        status = subprocess.run([cli, "login", "--status"], cwd="/", env=environment(),
+        status = subprocess.run([cli, "login", "--status"], cwd=str(Path(cli).anchor or "/"), env=environment(),
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                                 capture_output=True, stdin=subprocess.DEVNULL, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         raise AntigravityError("Could not check the Antigravity login.") from None
@@ -173,7 +182,8 @@ async def _recording(cli, prompt):
     with tempfile.TemporaryDirectory(prefix="cadence-") as directory:
         proc = await asyncio.create_subprocess_exec(
             cli, "acp", "--sandbox", "--disable-telemetry", "--include-default-customizations=false",
-            cwd=directory, env=environment(), start_new_session=True, limit=LIMIT,
+            cwd=directory, env=environment(), start_new_session=os.name != "nt", limit=LIMIT,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL)
         try:
@@ -192,7 +202,10 @@ async def _recording(cli, prompt):
                 await asyncio.wait_for(proc.communicate(), timeout=1)
             except asyncio.TimeoutError:
                 try:
-                    os.killpg(proc.pid, signal.SIGKILL)
+                    if os.name == "nt":
+                        proc.kill()
+                    else:
+                        os.killpg(proc.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
                 await asyncio.wait_for(proc.communicate(), timeout=2)

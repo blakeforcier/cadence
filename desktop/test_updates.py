@@ -42,8 +42,11 @@ class ChannelTests(unittest.TestCase):
         self.assertEqual((self.root / "current.bin").read_bytes(), self.packet)
 
     def test_no_restart_when_unchanged(self):
+        _, files = updates.verify(self.packet)
+        other = self.root / "same"
+        updates.unpack(updates.desktop_files(files), other)
         with patch.object(updates, "fetch", return_value=self.packet):
-            self.assertFalse(updates.stage_desktop(self.root, updates.ROOT, lambda: True))
+            self.assertFalse(updates.stage_desktop(self.root, other, lambda: True))
 
     def test_linux_install_retry(self):
         with patch("subprocess.run", side_effect=OSError), self.assertRaises(OSError):

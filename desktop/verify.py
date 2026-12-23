@@ -24,6 +24,11 @@ def verify(name):
             assert str(Path.home()).encode() not in data, path
         for notice in (ROOT / "desktop/licenses").iterdir():
             assert z.read(code.removesuffix("app/") + "licenses/" + notice.name) == notice.read_bytes()
+        import sys
+        sys.path.insert(0, str(ROOT))
+        import updates
+        for relative in updates.COMPONENTS:
+            assert z.read(code + relative) == (ROOT / relative).read_bytes(), relative
         assert z.read(code + "boot.py") == (ROOT / "desktop/boot.py").read_bytes()
         for path in ("hotkeys.py", "updates.py", "desktop/app.py", "desktop/native.py", "desktop/speech.py",
                      "desktop/Whisper-LICENSE.txt", "cadence.svg", "gemini_live.py"):

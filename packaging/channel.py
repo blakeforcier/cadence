@@ -1,4 +1,5 @@
 """Build the signed code-only channel on protected push events."""
+import hashlib
 import io
 import json
 import os
@@ -14,7 +15,11 @@ shortcuts.py style.css""".split()
 
 
 def build(sequence, commit, key):
-    names = set(LINUX).union(updates.DESKTOP)
+    names = set(LINUX).union(updates.DESKTOP, updates.COMPONENTS)
+    # Preview 2 checks only its original six files when deciding to restart.
+    components = hashlib.sha256()
+    for path in updates.COMPONENTS:
+        components.update(hashlib.sha256(Path(path).read_bytes()).digest())
     names.update(p.as_posix() for p in Path("extension").rglob("*")
                  if p.suffix in (".svg", ".png", ".js", ".css", ".json", ".xml"))
     buf = io.BytesIO()
@@ -22,6 +27,8 @@ def build(sequence, commit, key):
         out.writestr("manifest.json", json.dumps(dict(format=1, sequence=sequence, commit=commit)))
         for name in sorted(names):
             data = Path(name).read_bytes()
+            if name == "desktop/app.py":
+                data += f"\n# Desktop modules {components.hexdigest()}\n".encode()
             if name.endswith(".py"):
                 compile(data, name, "exec")
             out.writestr(name, data)

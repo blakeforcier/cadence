@@ -3,7 +3,7 @@ import base64
 from http.client import HTTPSConnection, HTTPException
 import json
 
-from gi.repository import GLib
+import sys
 
 
 class GeminiError(Exception):
@@ -25,6 +25,20 @@ def _keyring():
 
 def keyring(action, value=""):
     """Use the logged-in user's Secret Service. No plain-text fallback."""
+    if sys.platform in ("darwin", "win32"):
+        from desktop.integration import bridge
+        try:
+            if action == "store" and (not value or not all(33 <= ord(c) <= 126 for c in value)):
+                raise GeminiError("Enter a valid key without spaces.")
+            result = bridge.keyring(action, value)
+            if result is False:
+                raise GeminiError("System credential store unavailable.")
+            if action == "read" and not result:
+                raise GeminiError("Save a Gemini API key first.")
+            return result
+        except Exception:
+            raise GeminiError("Check your saved Gemini key and system credential store.") from None
+    from gi.repository import GLib
     secret, schema, attrs = _keyring()
     try:
         if action == "remove":
@@ -79,7 +93,11 @@ def payload(audio, language, clean, words):
 
 def _post(body, key):
     # A fixed origin and no redirects or automatic retries for metered requests.
-    conn = HTTPSConnection("generativelanguage.googleapis.com", timeout=40)
+    options = {}
+    if sys.platform in ("win32", "darwin"):
+        import certifi, ssl
+        options["context"] = ssl.create_default_context(cafile=certifi.where())
+    conn = HTTPSConnection("generativelanguage.googleapis.com", timeout=40, **options)
     try:
         conn.request("POST", "/v1beta/interactions", json.dumps(body).encode(),
                      {"Content-Type": "application/json", "Api-Revision": "2026-05-20",

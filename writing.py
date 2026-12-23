@@ -1,6 +1,10 @@
 """Local writing preferences. Application IDs never enter the model prompt."""
 import re
-from gi.repository import GLib
+try:
+    from gi.repository import GLib
+except ImportError:
+    from PySide6.QtCore import QRegularExpression
+    GLib = None
 
 EDITOR_ID = "io.github.cadence.Dictation.desktop"
 TONES = {
@@ -69,13 +73,30 @@ def guidance(style):
 
 # PCRE2's \X consumes one visible character, including joined families, skin
 # tones, flags and keycaps. Don't match ordinary digits, # or copyright signs.
-_EMOJI = GLib.Regex.new(
+_PATTERN = (
     r"((?=\p{Emoji_Presentation}|\p{Extended_Pictographic}\x{fe0f}|[0-9#*]\x{fe0f}?\x{20e3}"
-    r"|[❤♥☺☹☀☁✈✌☝✍❣])\X)", 0, 0)
+    r"|[❤♥☺☹☀☁✈✌☝✍❣])\X)")
+
+
+_EMOJI = GLib.Regex.new(_PATTERN, 0, 0) if GLib else QRegularExpression(_PATTERN)
+
+
+def _parts(text):
+    if GLib:
+        return _EMOJI.split(text, 0)
+    # Qt reports UTF-16 offsets. Slice bytes so a surrogate pair stays together.
+    encoded = text.encode("utf-16-le")
+    pieces, pos = [], 0
+    matches = _EMOJI.globalMatch(text)
+    while matches.hasNext():
+        match = matches.next()
+        pieces.extend([encoded[pos:match.capturedStart() * 2].decode("utf-16-le"), match.captured()])
+        pos = match.capturedEnd() * 2
+    return pieces + [encoded[pos:].decode("utf-16-le")]
 
 
 def _limit_emojis(text, limit):
-    parts = _EMOJI.split(text, 0)
+    parts = _parts(text)
     # Capturing split alternates plain text and entire emoji clusters.
     result = "".join(parts[:2 * limit + 1])
     for tail in parts[2 * limit + 2::2]:
@@ -111,7 +132,7 @@ def apply_emojis(text, level):
     words = len(text.split())
     ceiling = {"Light": 1 + words // 50, "Moderate": 2 + words // 25,
                "Expressive": 3 + words // 12}[level]
-    if _EMOJI.match(text, 0)[0]:
+    if len(_parts(text)) > 1:
         return _limit_emojis(text, ceiling)
     if not text.strip() or _SERIOUS.search(text):
         return text

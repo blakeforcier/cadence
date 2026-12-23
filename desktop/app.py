@@ -6,7 +6,7 @@ from threading import Event, Thread
 import time
 
 from PySide6.QtCore import (QLockFile, QProcess, QSettings, QStandardPaths, Qt, QTimer, Signal)
-from PySide6.QtGui import QColor, QCursor, QIcon, QPainter, QPen, QRegion
+from PySide6.QtGui import QIcon, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QHBoxLayout, QLabel,
                                QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
                                QSystemTrayIcon, QVBoxLayout, QWidget)
@@ -15,56 +15,34 @@ ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))  # The native launchers use isolated Python (-I).
 
+import updates
+
+
+def load_components():
+    # Preview 2 only extracts its original six files. Expand the matching,
+    # already verified packet into its private temporary launch directory.
+    if ROOT == updates.ROOT or (ROOT / "desktop/turns.py").is_file():
+        return
+    data = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation))
+    _, files = updates.verify((data / "updates/current.bin").read_bytes())
+    if files["desktop/app.py"] != Path(__file__).read_bytes():
+        raise ImportError("Cadence update changed during launch")
+    names = ("engine.py", "writing.py", "websites.py", "antigravity_acp.py", "gemini.py",
+             "desktop/integration.py", "desktop/models.py", "desktop/options.py", "desktop/floating.py",
+             "desktop/turns.py", "desktop/mac_bridge.py", "desktop/windows_bridge.py")
+    updates.unpack({name: files[name] for name in names}, ROOT)
+
+
+load_components()
+import gemini
 import gemini_live
 import hotkeys
-import updates
 from desktop import native, speech
 
 
-class Overlay(QWidget):
-    def __init__(self):
-        super().__init__(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint |
-                         Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.value = 0.
-        self.label = ""
-        self.bars = [0.] * 17
-
-    def begin(self):
-        screen = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
-        self.setGeometry(screen.geometry())
-        self.bottom = screen.availableGeometry().bottom() - screen.geometry().y() - 56
-        self.damage = QRegion(self.rect()) - QRegion(self.rect().adjusted(30, 30, -30, -30))
-        self.damage |= QRegion(self.width() // 2 - 115, self.bottom - 2, 230, 48)
-        self.bars = [0.] * 17
-        self.value = 0.
-        self.show()
-
-    def display(self, label, level=0.):
-        self.label = label
-        self.value = max(level, .84 * self.value)
-        self.bars = self.bars[1:] + [self.value]
-        self.update(self.damage)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        for inset in range(12):
-            alpha = int((24 + 90 * self.value) * (1 - inset / 12) ** 2)
-            painter.setPen(QPen(QColor(66, 247, 137, alpha), 2))
-            painter.drawRoundedRect(self.rect().adjusted(inset, inset, -inset, -inset), 14, 14)
-        x, y = self.width() // 2 - 109, self.bottom
-        painter.setBrush(QColor("#07150e"))
-        painter.setPen(QColor(99, 255, 159, int(110 + 145 * self.value)))
-        painter.drawRoundedRect(x, y, 218, 42, 21, 21)
-        painter.setPen(QPen(QColor("#70f6a2"), 3, Qt.SolidLine, Qt.RoundCap))
-        for i, bar in enumerate(self.bars):
-            height = 1 + round(bar * 10)
-            painter.drawLine(x + 18 + i * 5, y + 21 - height, x + 18 + i * 5, y + 21 + height)
-        painter.setPen(QColor("#f2fff5"))
-        painter.drawText(x + 105, y, 108, 42, Qt.AlignVCenter, self.label)
-        painter.end()
+from desktop.options import Options, combine
+from desktop.floating import Actions, Overlay
+from desktop.turns import Turns
 
 
 STYLE = """
@@ -80,24 +58,38 @@ QPushButton#primary {background:#72f5a2;color:#03170a;font-weight:bold;}
 QPushButton:disabled,QComboBox:disabled {color:#63816b;}
 QMenu::item {padding:6px 15px;}
 QCheckBox {spacing:9px;}
+QCheckBox::indicator {width:15px; height:15px; background:#07100b; border:1px solid #648472; border-radius:5px;}
+QCheckBox::indicator:checked {background:#70f6a2; border:1px solid #70f6a2;}
+QTabWidget::pane {border:1px solid #213929; border-radius:12px;}
+QTabBar::tab {background:#030604; padding:12px; color:#adc4b6;}
+QTabBar::tab:selected {color:#70f6a2; border-bottom:2px solid #70f6a2;}
+QProgressBar {background:#14271b; border-radius:4px; max-height:8px;}
+QProgressBar::chunk {background:#70f6a2; border-radius:4px;}
+QPushButton#tool {padding:6px 9px; color:#daede0; font-size:13px;}
+QPlainTextEdit:focus {border-color:#559970;}
 """
 
 
-class Cadence(QWidget):
+class Cadence(Turns, QWidget):
     pressed = Signal()
     released = Signal()
-    finished = Signal(str, str)
+    processed = Signal(object)
+    context_ready = Signal(object)
+    caption_ready = Signal(object)
+    escape = Signal()
+    quick_key = Signal()
     authorized = Signal(str)
     checked = Signal(str)
 
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Cadence")
-        self.resize(510, 510)
+        self.resize(600, 690)
         self.settings = QSettings("Cadence", "Desktop")
         self.model = speech.Transcriber()
         self.gesture = speech.Gesture()
-        self.overlay = Overlay()
+        self.overlay = Overlay(self)
+        self.actions = Actions(self)
         self.recording = self.destination = None
         self.busy = False
         self.cancel_login = Event()
@@ -105,7 +97,6 @@ class Cadence(QWidget):
         self.timer.timeout.connect(self.tick)
         self.pressed.connect(self.press, Qt.QueuedConnection)
         self.released.connect(self.release, Qt.QueuedConnection)
-        self.finished.connect(self.result)
         self.authorized.connect(self.auth_done)
         app = QApplication.instance()
         self.native = native.register(app, self.pressed, self.released)
@@ -120,7 +111,9 @@ class Cadence(QWidget):
         top.addWidget(logo)
         top.addWidget(QLabel("Cadence", objectName="title"))
         top.addStretch()
-        top.addWidget(QLabel("DESKTOP   /   PREVIEW", objectName="detail"))
+        self.settings_button = QPushButton("Settings")
+        self.settings_button.clicked.connect(self.open_settings)
+        top.addWidget(self.settings_button)
         layout.addLayout(top)
         keys = QHBoxLayout()
         self.mods = QComboBox()
@@ -144,8 +137,24 @@ class Cadence(QWidget):
         self.active_key = "Off"
         self.select_key(saved)
         self.change_key()
+        self.tools = QWidget()
+        tools = QHBoxLayout(self.tools)
+        tools.setContentsMargins(0, 0, 0, 0)
         self.draft = QPlainTextEdit()
-        self.draft.setPlaceholderText("Your latest dictation will appear here.")
+        for name, fn in (("Voice edit", lambda: self.toggle(edit=True)),
+                         ("Polish", lambda: self.polish("")),
+                         ("Shorten", lambda: self.polish("Make it shorter without losing important details.")),
+                         ("List", lambda: self.polish("Format the draft as a bulleted list.")),
+                         ("Undo", self.draft.undo), ("Redo", self.draft.redo)):
+            btn = QPushButton(name, objectName="tool")
+            btn.clicked.connect(fn)
+            tools.addWidget(btn)
+        layout.addWidget(self.tools)
+        for key, fn in (("Ctrl+Space", self.toggle), ("Ctrl+E", lambda: self.toggle(edit=True)),
+                        ("Ctrl+Shift+C", self.copy), ("Esc", self.escape_turn),
+                        ("Ctrl+,", self.open_settings)):
+            QShortcut(QKeySequence(key), self, activated=fn)
+        self.draft.setPlaceholderText("Dictate a new paragraph or paste a draft to edit…")
         self.draft.setMinimumHeight(125)
         layout.addWidget(self.draft, 1)
         row = QHBoxLayout()
@@ -160,12 +169,14 @@ class Cadence(QWidget):
         copy.clicked.connect(self.copy)
         row.addWidget(copy)
         layout.addLayout(row)
-        self.paste = QCheckBox("Paste after shortcut dictation and leave the text on the clipboard")
+        self.paste = QCheckBox("Paste shortcut dictation into the active field")
         self.paste.setChecked(self.settings.value("paste", True, type=bool))
         self.paste.toggled.connect(lambda checked: self.settings.setValue("paste", checked))
         layout.addWidget(self.paste)
         self.provider = QComboBox()
-        self.provider.addItems(["On device   ·   English", "Gemini Live   ·   Google Cloud"])
+        for name, value in (("On device   ·   Whisper", "local"), ("Gemini Live   ·   Google Cloud", "live"),
+                            ("Antigravity   ·   Google sign-in", "antigravity"), ("Gemini API   ·   API key", "gemini")):
+            self.provider.addItem(name, value)
         layout.addWidget(self.provider)
         self.cloud = QWidget()
         cloud = QVBoxLayout(self.cloud)
@@ -189,18 +200,41 @@ class Cadence(QWidget):
         auth.addWidget(self.login)
         cloud.addLayout(auth)
         layout.addWidget(self.cloud)
+        self.api = QWidget()
+        api_layout = QVBoxLayout(self.api)
+        api_layout.setContentsMargins(0, 0, 0, 0)
+        api_layout.addWidget(QLabel("Sends audio to Google. API charges may apply.", objectName="detail"))
+        self.api_key = QLineEdit()
+        self.api_key.setEchoMode(QLineEdit.Password)
+        self.api_key.setPlaceholderText("Gemini API key")
+        store = QPushButton("Save key")
+        store.clicked.connect(lambda: self.manage_key("store"))
+        remove = QPushButton("Remove")
+        remove.clicked.connect(lambda: self.manage_key("remove"))
+        api_layout.addLayout(combine(self.api_key, store, remove))
+        layout.addWidget(self.api)
+        self.agy = QLabel("Sends audio through the Antigravity CLI. Install agy and run agy login first.",
+                          objectName="detail")
+        self.agy.setWordWrap(True)
+        layout.addWidget(self.agy)
         self.status = QLabel("Ready", objectName="status")
         self.status.setTextFormat(Qt.PlainText)
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
-        self.provider.setCurrentIndex(int(self.settings.value("live", False, type=bool)))
+        provider = self.settings.value("provider", "live" if self.pref("live", False) else "local")
+        self.provider.setCurrentIndex(max(0, self.provider.findData(provider)))
         self.provider.currentIndexChanged.connect(self.provider_changed)
         self.provider_changed()
-        self.auth_done("Ready")
         self.tray = QSystemTrayIcon(app.windowIcon(), self)
         self.tray.setToolTip("Cadence")
         self.menu = QMenu(self)
         self.menu.addAction("Open Cadence", self.present)
+        self.menu.addAction("Settings…", self.open_settings)
+        self.menu.addSeparator()
+        self.start_action = self.menu.addAction("Start dictation", lambda: QTimer.singleShot(220, lambda: self.toggle(True)))
+        self.finish_action = self.menu.addAction("Finish", lambda: self.stop())
+        self.cancel_action = self.menu.addAction("Cancel", lambda: self.stop(True))
+        self.menu.addSeparator()
         self.menu.addAction("Quit", app.quit)
         self.tray.setContextMenu(self.menu)
         self.tray.activated.connect(lambda reason: self.present()
@@ -223,6 +257,9 @@ class Cadence(QWidget):
         layout.addLayout(controls)
         self.schedule = QTimer(self)
         self.schedule.timeout.connect(self.check_updates)
+        self.init_turns()
+        self.options = Options(self)
+        self.auth_done("Ready")
 
     def start_updates(self):
         self.schedule.start(30 * 60 * 1000)
@@ -236,7 +273,7 @@ class Cadence(QWidget):
     def check_or_restart(self):
         if not self.update_waiting:
             self.check_updates(True)
-        elif self.busy or self.recording or self.gesture.down is not None:
+        elif self.busy or self.recording or self.gesture.down is not None or self.options.downloading or self.test:
             self.status.setText("Finish dictation or sign-in before restarting.")
         elif self.draft.toPlainText():
             self.status.setText("Save and clear your draft to restart Cadence.")
@@ -282,9 +319,9 @@ class Cadence(QWidget):
 
     def apply_when_idle(self):
         # Never interrupt a turn, account authorization, or a nonempty editor.
-        if self.busy or self.recording or self.gesture.down is not None:
+        if self.busy or self.recording or self.gesture.down is not None or self.options.downloading or self.test:
             QTimer.singleShot(2000, self.apply_when_idle)
-        elif not self.draft.toPlainText() and not self.isVisible():
+        elif not self.draft.toPlainText() and not self.isVisible() and not self.options.isVisible() and not self.recent:
             self.relaunch = True
             self.settings.setValue("resumeHidden", True)
             self.settings.sync()
@@ -324,10 +361,30 @@ class Cadence(QWidget):
         self.hint.setText("Shortcut off. Use Record below." if value == "Off" else
                           f"Hold {value} to talk, or tap once to start and again to stop.")
 
+    def open_settings(self):
+        if self.recording or self.busy:
+            return
+        self.options.refresh(self.options.scope.currentData())
+        self.options.show()
+        self.options.raise_()
+        self.options.activateWindow()
+
+    def manage_key(self, action):
+        try:
+            gemini.keyring(action, self.api_key.text().strip())
+            self.status.setText("Key saved in system credentials." if action == "store" else "Key removed.")
+        except gemini.GeminiError as exc:
+            self.status.setText(str(exc))
+        finally:
+            self.api_key.clear()
+
     def provider_changed(self):
-        live = self.provider.currentIndex() == 1
-        self.cloud.setVisible(live)
-        self.settings.setValue("live", live)
+        mode = self.provider.currentData()
+        self.cloud.setVisible(mode == "live")
+        self.api.setVisible(mode == "gemini")
+        self.agy.setVisible(mode == "antigravity")
+        self.settings.setValue("provider", mode)
+        self.settings.setValue("live", mode == "live")
 
     def authorize(self):
         self.lock(True)
@@ -370,6 +427,10 @@ class Cadence(QWidget):
         self.stop_updates.set()
         if self.recording:
             self.stop(True)
+        self.end_test()
+        self.dismiss()
+        if self.native:
+            self.native.ancillary("quick", None)
         self.tray.hide()
 
     def copy(self):
@@ -386,92 +447,6 @@ class Cadence(QWidget):
     def release(self):
         if self.gesture.release() and self.recording:
             self.stop()
-
-    def toggle(self, hotkey=False):
-        if self.busy:
-            return
-        if self.recording:
-            self.stop()
-            return
-        settings = None
-        try:
-            if self.provider.currentIndex():
-                if not gemini_live.ADC.is_file():
-                    raise gemini_live.LiveError("Sign in to Google Cloud or choose On device.")
-                settings = dict(live_project=gemini_live.project_id(self.project.text().strip()),
-                                live_region=self.region.currentText().lower(),
-                                clean=True, auto=False, words="")
-            self.destination = self.native.target() if hotkey and self.paste.isChecked() else None
-            self.recording = speech.Recording(settings)
-        except Exception as exc:
-            self.status.setText(str(exc) if isinstance(exc, gemini_live.LiveError) else
-                                "Could not start recording. Check your microphone and permissions.")
-            self.present()
-            return
-        self.started = time.monotonic()
-        self.lock(False)
-        self.button.setText("Stop")
-        self.cancel.show()
-        self.status.setText("Listening…")
-        self.overlay.begin()
-        self.timer.start(40)
-
-    def lock(self, busy):
-        self.busy = busy
-        self.button.setEnabled(not busy)
-        for control in (self.paste, self.provider, self.cloud, self.mods, self.key, self.apply_key):
-            control.setEnabled(not busy and not self.recording)
-
-    def tick(self):
-        elapsed = int(time.monotonic() - self.started)
-        level = self.recording.drain()
-        mode = "Live" if self.recording.live else "Local"
-        self.overlay.display(f"{mode}   {elapsed // 60}:{elapsed % 60:02}", level)
-        if elapsed >= speech.LIMIT or not self.recording.stream.active:
-            self.stop()
-
-    def stop(self, cancel=False):
-        self.timer.stop()
-        rec, self.recording = self.recording, None
-        self.cancel.hide()
-        self.button.setText("Record")
-        if not rec.stop(cancel):
-            self.result("", "Canceled" if cancel else "No speech detected")
-            return
-        self.lock(True)
-        self.status.setText("Transcribing…")
-        self.overlay.display("Transcribing…")
-
-        def work():
-            try:
-                text, status = self.model.run(rec)
-            except Exception:
-                text, status = "", "Transcription failed. Check the app files and try again."
-            self.finished.emit(text, status)
-        Thread(target=work, daemon=True).start()
-
-    def result(self, text, status):
-        self.overlay.hide()
-        self.lock(False)
-        self.status.setText(status)
-        if not text:
-            if status == "On device":
-                self.status.setText("No speech detected")
-            if status != "Canceled":
-                self.present()
-            return
-        self.draft.setPlainText(text)
-        if self.destination and self.destination[0] != os.getpid():
-            if self.native.target() == self.destination:
-                QApplication.clipboard().setText(text)
-                if self.native.paste():
-                    return
-                self.status.setText("Copied. Check paste permissions or paste manually.")
-            else:
-                self.status.setText("Window changed. Kept your text here.")
-                self.tray.showMessage("Cadence", self.status.text())
-                return
-        self.present()
 
 
 def main(app=None):

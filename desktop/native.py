@@ -14,6 +14,7 @@ class Windows(QAbstractNativeEventFilter):
 
     def __init__(self, app, pressed, released):
         super().__init__()
+        self.extra = {}
         self.api = ct.windll.user32
         self.api.GetForegroundWindow.restype = wintypes.HWND
         self.pressed = pressed
@@ -44,11 +45,43 @@ class Windows(QAbstractNativeEventFilter):
 
     def nativeEventFilter(self, kind, address):
         msg = wintypes.MSG.from_address(int(address))
+        if msg.message == 0x312 and msg.wParam in self.extra:
+            self.extra[msg.wParam].emit()
+            return True, 0
         if self.registered and msg.message == 0x312 and msg.wParam == self.ID:  # WM_HOTKEY
             self.timer.start(15)
             self.pressed.emit()
             return True, 0
         return False, 0
+
+    def ancillary(self, kind, signal):
+        ident, mask, code = (0x4348, 0x4000, 27) if kind == "escape" else (0x4349, 0x400a, 32)
+        if ident in self.extra:
+            if signal is None:
+                self.api.UnregisterHotKey(None, ident)
+                del self.extra[ident]
+            return True
+        if signal is None:
+            return True
+        if self.api.RegisterHotKey(None, ident, mask, code):
+            self.extra[ident] = signal
+            return True
+        return False
+
+    def select_previous(self, count):
+        if any(self.api.GetAsyncKeyState(k) & 0x8000 for k in (16, 17, 18, 91, 92)):
+            return False
+        self.api.keybd_event(16, 0, 0, 0)
+        for _ in range(count):
+            self.api.keybd_event(37, 0, 1, 0)
+            self.api.keybd_event(37, 0, 3, 0)
+        self.api.keybd_event(16, 0, 2, 0)
+        return True
+
+    def erase(self):
+        self.api.keybd_event(8, 0, 0, 0)
+        self.api.keybd_event(8, 0, 2, 0)
+        return True
 
     def check_release(self):
         if not self.api.GetAsyncKeyState(self.key) & 0x8000:
@@ -93,7 +126,21 @@ class Mac:
         carbon.RegisterEventHotKey.argtypes = [ct.c_uint32, ct.c_uint32, Pair, ptr,
                                               ct.c_uint32, ct.POINTER(ptr)]
 
+        self.extra = {}
+        carbon.GetEventParameter.argtypes = [ptr, ct.c_uint32, ct.c_uint32, ptr, ct.c_uint32, ptr, ct.POINTER(Pair)]
         def handle(_next, event, _data):
+            ident = Pair()
+            if carbon.GetEventParameter(event, 0x2d2d2d2d, 0x686b6964, None,
+                                        ct.sizeof(ident), None, ct.byref(ident)):
+                return -9874
+            if ident.first != 0x43414445:
+                return -9874
+            if ident.second in self.extra:
+                if carbon.GetEventKind(event) == 5:
+                    self.extra[ident.second][1].emit()
+                return 0
+            if ident.second != self.active_id:
+                return -9874
             (pressed if carbon.GetEventKind(event) == 5 else released).emit()
             return 0
 
@@ -104,7 +151,7 @@ class Mac:
         self.carbon = carbon
         self.event_target = target
         self.registered = False
-        self.identifier = 0
+        self.identifier = self.active_id = 0
         self.available = not carbon.InstallEventHandler(target, self.handler, 2, events, None, ct.byref(self.ref))
         if self.available:
             app.aboutToQuit.connect(self.unregister)
@@ -128,8 +175,39 @@ class Mac:
                                            self.event_target, 0, ct.byref(new_key)):
             return False
         self.unregister()
+        self.active_id = self.identifier
         self.key, self.registered = new_key, True
         return True
+
+    def ancillary(self, kind, signal):
+        ident, key, mask = (0x10000, 53, 0) if kind == "escape" else (0x10001, 49, 4352)
+        if ident in self.extra:
+            if signal is None:
+                self.carbon.UnregisterEventHotKey(self.extra.pop(ident)[0])
+            return True
+        if signal is None:
+            return True
+        ref = ct.c_void_p()
+        if not self.available or self.carbon.RegisterEventHotKey(
+                key, mask, Pair(0x43414445, ident), self.event_target, 0, ct.byref(ref)):
+            return False
+        self.extra[ident] = (ref, signal)
+        return True
+
+    def send_key(self, key, flags=0):
+        if not self.access.AXIsProcessTrusted():
+            return False
+        for down in (True, False):
+            event = self.cg.CGEventCreateKeyboardEvent(None, key, down)
+            self.cg.CGEventSetFlags(event, flags)
+            self.cg.CGEventPost(self.cg.kCGHIDEventTap, event)
+        return True
+
+    def select_previous(self, count):
+        return all(self.send_key(123, self.cg.kCGEventFlagMaskShift) for _ in range(count))
+
+    def erase(self):
+        return self.send_key(51)
 
     def target(self):
         app = self.workspace.frontmostApplication()

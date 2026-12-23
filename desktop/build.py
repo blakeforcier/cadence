@@ -87,6 +87,10 @@ def build(name, folder):
     shutil.copy2(ROOT / "cadence.svg", app)
     for item in ("app.py", "native.py", "speech.py", "Whisper-LICENSE.txt"):
         shutil.copy2(HERE / item, code)
+    sys.path.insert(0, str(ROOT))
+    import updates
+    for relative in updates.COMPONENTS:
+        shutil.copy2(ROOT / relative, app / relative)
     shutil.copy2(MODEL, code)
     shutil.copytree(HERE / "licenses", resources / "licenses")
     icons(folder)

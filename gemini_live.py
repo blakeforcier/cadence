@@ -154,8 +154,12 @@ def connect(project, region):
     url = (f"wss://aiplatform.{region}.rep.googleapis.com"
            "/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent")
     headers = {"Authorization": "Bearer " + token(), "x-goog-user-project": project_id(project)}
+    options = {}
+    if DESKTOP:
+        import ssl, certifi
+        options["ssl"] = ssl.create_default_context(cafile=certifi.where())
     try:
-        return open_socket(url, additional_headers=headers, open_timeout=10, close_timeout=1,
+        return open_socket(url, **options, additional_headers=headers, open_timeout=10, close_timeout=1,
                            compression=None, max_size=1024 * 1024)
     except InvalidStatus as exc:
         raise LiveError(SIGN_IN if exc.response.status_code == 401 else ACCESS) from None

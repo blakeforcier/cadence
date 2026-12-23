@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import wave
 
 import antigravity_acp
@@ -103,6 +104,12 @@ def revise(text, instruction="", words="", style_guide=""):
     data = prompt(text, instruction, words, style_guide)
     if len(data) > 10_000:
         raise EngineError("Select a shorter passage to edit.")
+    if sys.platform in ("win32", "darwin"):
+        from desktop.models import complete
+        output = complete(data)
+        if not output:
+            raise EngineError("No revision returned. Your draft is unchanged.")
+        return output
     output = run("llama-completion", [
         "-m", MODELS / "editor.gguf", "--temp", "0",
         "-c", "8192", "--no-warmup", "-n", "3072", "--no-display-prompt",

@@ -121,6 +121,7 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.window.provider.currentIndex(), 0)
         with patch.object(speech, "Recording") as mic:
             mic.return_value.stop.return_value = False
+            mic.return_value.live = None
             mic.return_value.drain.return_value = .8
             self.window.button.click()
             self.window.tick()
@@ -142,6 +143,7 @@ class WindowTests(unittest.TestCase):
     def test_paste_same_destination(self):
         self.native.target.return_value = self.window.destination = (400, 111)
         with patch.object(app.QApplication, "clipboard") as clipboard:
+            clipboard.return_value.mimeData.return_value = None
             self.window.result("Example", "On device")
             clipboard.return_value.setText.assert_called_once_with("Example")
         self.native.paste.assert_called_once()

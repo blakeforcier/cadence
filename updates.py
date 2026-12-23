@@ -18,6 +18,9 @@ LIMIT = 4 * 1024 * 1024
 ROOT = Path(__file__).resolve().parent
 DESKTOP = ("desktop/app.py", "desktop/native.py", "desktop/speech.py", "gemini_live.py",
            "hotkeys.py", "cadence.svg")
+COMPONENTS = ("engine.py", "writing.py", "websites.py", "antigravity_acp.py", "gemini.py",
+              "desktop/integration.py", "desktop/models.py", "desktop/options.py", "desktop/floating.py",
+              "desktop/turns.py", "desktop/mac_bridge.py", "desktop/windows_bridge.py")
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "cadence-dictation"
 
 
