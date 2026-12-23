@@ -5,7 +5,7 @@ import sys
 from threading import Event, Thread
 import time
 
-from PySide6.QtCore import (QLockFile, QProcess, QSettings, QStandardPaths, Qt, QTimer, Signal)
+from PySide6.QtCore import (QEvent, QLockFile, QProcess, QSettings, QStandardPaths, Qt, QTimer, Signal)
 from PySide6.QtGui import QIcon, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QHBoxLayout, QLabel,
                                QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
@@ -70,6 +70,56 @@ QPlainTextEdit:focus {border-color:#559970;}
 """
 
 
+class CaptureButton(QPushButton):
+    """Only listen while this button has focus. No background keyboard hook."""
+    captured = Signal(str)
+    invalid = Signal(str)
+
+    def __init__(self):
+        super().__init__("Record keys")
+        self.setCheckable(True)
+        self.toggled.connect(self.listen)
+        self.setFocusPolicy(Qt.StrongFocus)
+
+    def listen(self, active):
+        self.setText("Press keys…" if active else "Record keys")
+        if active:
+            self.setFocus()
+
+    def focusOutEvent(self, event):
+        self.setChecked(False)
+        super().focusOutEvent(event)
+
+    def event(self, event):
+        if self.isChecked() and event.type() in (QEvent.ShortcutOverride, QEvent.KeyPress):
+            event.accept()
+            if event.type() == QEvent.ShortcutOverride or event.isAutoRepeat():
+                return True
+            if event.key() in (Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta, Qt.Key_AltGr):
+                return True
+            self.setChecked(False)
+            mods = event.modifiers()
+            if event.key() == Qt.Key_Escape and not mods:
+                return True
+            # Qt maps Command to ControlModifier and Control to MetaModifier on Mac.
+            mac = sys.platform == "darwin"
+            pairs = ((Qt.ControlModifier, "Cmd" if mac else "Ctrl"),
+                     (Qt.MetaModifier, "Ctrl" if mac else "Win"),
+                     (Qt.AltModifier, "Option" if mac else "Alt"), (Qt.ShiftModifier, "Shift"))
+            names = [name for flag, name in pairs if mods & flag]
+            try:
+                if sys.platform in ("darwin", "win32"):
+                    value = hotkeys.from_native(event.nativeVirtualKey(), names, sys.platform)
+                else:
+                    key = QKeySequence(event.key()).toString()
+                    value = hotkeys.normalize("+".join([*names, key]), sys.platform)
+                self.captured.emit(value)
+            except ValueError as exc:
+                self.invalid.emit(str(exc))
+            return True
+        return super().event(event)
+
+
 class Cadence(Turns, QWidget):
     pressed = Signal()
     released = Signal()
@@ -118,27 +168,37 @@ class Cadence(Turns, QWidget):
         top.addWidget(self.settings_button)
         layout.addLayout(top)
         keys = QHBoxLayout()
-        self.mods = QComboBox()
-        self.mods.addItems(["Function key", *hotkeys.combinations(sys.platform), "Off"])
         self.key = QComboBox()
+        self.key.setEditable(True)
+        self.key.setInsertPolicy(QComboBox.NoInsert)
+        self.key.setCompleter(None)
+        self.key.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.key.setMinimumContentsLength(14)
+        self.key.addItems(hotkeys.choices(sys.platform))
+        self.key.setToolTip("Type a shortcut like Ctrl+Alt+K, or click Record keys.")
+        self.capture_key = CaptureButton()
+        self.capture_key.captured.connect(self.select_key)
         self.apply_key = QPushButton("Apply")
         self.apply_key.setToolTip("Save this shortcut on this computer")
-        self.mods.currentIndexChanged.connect(self.key_options)
         self.apply_key.clicked.connect(self.change_key)
         keys.addWidget(QLabel("Shortcut"))
-        keys.addWidget(self.mods, 2)
         keys.addWidget(self.key, 1)
+        keys.addWidget(self.capture_key)
         keys.addWidget(self.apply_key)
         layout.addLayout(keys)
         self.hint = QLabel(objectName="detail")
         self.hint.setWordWrap(True)
         layout.addWidget(self.hint)
         saved = self.settings.value("hotkey", "F10")
-        if saved not in hotkeys.choices(sys.platform):
-            saved = "F10"
+        self.capture_key.invalid.connect(self.hint.setText)
+        self.key.lineEdit().returnPressed.connect(self.change_key)
+        try:
+            saved = hotkeys.normalize(saved, sys.platform)
+        except ValueError:
+            saved = "Off"
         self.active_key = "Off"
         self.select_key(saved)
-        self.change_key()
+        self.change_key(startup=True)
         self.tools = QWidget()
         tools = QHBoxLayout(self.tools)
         tools.setContentsMargins(0, 0, 0, 0)
@@ -331,34 +391,30 @@ class Cadence(Turns, QWidget):
         else:
             QTimer.singleShot(30000, self.apply_when_idle)
 
-    def key_options(self):
-        previous = self.key.currentText()
-        self.key.clear()
-        if self.mods.currentText() == "Off":
-            self.key.hide()
-            return
-        self.key.show()
-        if self.mods.currentIndex() == 0:
-            self.key.addItems([k for k in hotkeys.FUNCTIONS if k in hotkeys.choices(sys.platform)])
-        else:
-            self.key.addItems(hotkeys.KEYS)
-        self.key.setCurrentText(previous)
-
     def select_key(self, value):
-        mods, _, key = value.rpartition("+")
-        self.mods.setCurrentText("Off" if value == "Off" else mods or "Function key")
-        self.key_options()
-        self.key.setCurrentText(key)
+        self.key.setCurrentText(value)
+        self.hint.setText("Click Apply to use this shortcut. Choose Off to disable it.")
 
-    def change_key(self):
-        mods = self.mods.currentText()
-        key = self.key.currentText()
-        value = "Off" if mods == "Off" else (key if not self.mods.currentIndex() else f"{mods}+{key}")
-        if value != self.active_key and (not self.native or not self.native.bind(value)):
+    def change_key(self, _checked=False, *, startup=False):
+        try:
+            value = hotkeys.normalize(self.key.currentText(), sys.platform)
+        except ValueError as exc:
+            self.hint.setText(str(exc))
+            return
+        if not startup and value != self.active_key and hotkeys.typing_key(value):
+            if QMessageBox.question(self, "Use a typing key?",
+                    f"{value} will trigger dictation instead of typing in other apps. Use it anyway?",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+                self.key.setCurrentText(self.active_key)
+                return
+        quick = "Ctrl+Cmd+Space" if sys.platform == "darwin" else "Ctrl+Win+Space"
+        if value != self.active_key and (not self.native or
+                (value == quick and self.pref("quick", False)) or not self.native.bind(value)):
+            self.key.setCurrentText(self.active_key)
             self.hint.setText(f"{value} unavailable. Current shortcut: {self.active_key}. Choose another.")
-            self.select_key(self.active_key)
             return
         self.active_key = value
+        self.key.setCurrentText(value)
         self.settings.setValue("hotkey", value)
         self.hint.setText("Shortcut off. Use Record below." if value == "Off" else
                           f"Hold {value} to talk, or tap once to start and again to stop.")
@@ -443,6 +499,10 @@ class Cadence(Turns, QWidget):
             self.status.setText("Copied")
 
     def press(self):
+        if self.capture_key.isChecked():
+            self.capture_key.setChecked(False)
+            self.select_key(self.active_key)
+            return
         action = self.gesture.press(bool(self.recording))
         if action:
             self.toggle(True)

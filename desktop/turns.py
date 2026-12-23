@@ -359,7 +359,7 @@ class Turns:
     def lock(self, busy):
         self.busy = busy
         self.button.setEnabled(not busy)
-        for control in (self.paste, self.provider, self.cloud, self.mods, self.key,
+        for control in (self.paste, self.provider, self.cloud, self.capture_key, self.key,
                         self.apply_key, self.tools, self.settings_button, self.api):
             control.setEnabled(not busy and not self.recording)
         self.options.setEnabled(not busy and not self.recording)

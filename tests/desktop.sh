@@ -7,7 +7,7 @@ export PYTHONPATH="${CADENCE_TEST_ROOT:-$PWD}"
 export PATH="$PWD/.runtime/test/usr/bin:$PATH"
 temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
-export EDIT_WAV="$temp/edit.wav" XDG_CONFIG_HOME="$temp/config"
+export XDG_RUNTIME_DIR="$temp" EDIT_WAV="$temp/edit.wav" XDG_CONFIG_HOME="$temp/config"
 espeak-ng -v en-us -s 135 -w "$EDIT_WAV" 'Replace Thursday with Friday.'
 dbus-run-session -- xvfb-run -a -s '-screen 0 900x840x24' \
     /usr/bin/python3 -W ignore::DeprecationWarning tests/smoke.py

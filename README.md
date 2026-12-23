@@ -91,7 +91,7 @@ Click the gear in Cadence or press **Ctrl+,**. Changes save automatically. Press
 - **Writing styles** sets the tone, emoji level and personal instructions for new dictation. Choose a default or customize an app or website.
 - **Processing** selects Gemini Live, on-device models, Antigravity or the Gemini API. The provider badge in the editor opens this page directly.
 - **Overlay** previews the recording pill. Choose one of six accent colors and control the live transcript. Turn off **Voice shimmer** for a steady border and pill, or turn off **Screen border** to keep just the pill. These choices apply to subsequent desktop recordings.
-- **Shortcuts** lets you search for a function key or a combination such as Ctrl+Shift+D, or turn off the shortcut. Choose a combination that is free in GNOME. While active, the dictation key takes precedence over app shortcuts. The page also lists editor shortcuts.
+- **Shortcuts** lets you choose a preset, turn off the shortcut, or set your own. Click **Record keys**, press your combination, then click **Apply**. You can also type a shortcut such as `Ctrl+Alt+Shift+K`, `Super+PageDown` or `F13`. Press Esc to cancel capture. Cadence asks the active GNOME extension to check availability before switching. App-specific shortcuts may still be overridden. A bare typing key requires a second confirmation.
 - **Vocabulary** guides cleanup. Type a name or term and press **Enter**, or paste several separated by commas. Click a saved term to remove it. Check spelling before sending.
 
 ### Writing styles

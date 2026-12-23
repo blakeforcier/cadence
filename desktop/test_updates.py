@@ -99,6 +99,21 @@ assert Path(engine.__file__).parent == Path(sys.argv[3])
 
 
 class KeyTests(unittest.TestCase):
+    def test_custom_native_keys(self):
+        self.assertEqual(hotkeys.windows("Shift+Ctrl+Alt+Win+F24"), (135, 0x400f))
+        self.assertEqual(hotkeys.windows("Ctrl+;"), (186, 0x4002))
+        self.assertEqual(hotkeys.windows("Num5"), (101, 0x4000))
+        self.assertEqual(hotkeys.mac("Command+Option+Control+Shift+F19"), (80, 6912))
+        self.assertEqual(hotkeys.mac("Cmd+Left"), (123, 256))
+        self.assertEqual(hotkeys.mac("Option+/"), (44, 2048))
+        for platform, codes in (("darwin",hotkeys.MAC), ("win32",hotkeys.WIN)):
+            for name, code in codes.items():
+                if name != "F12" or platform != "win32":
+                    self.assertEqual(hotkeys.from_native(code, [], platform), name)
+        for value in ("Ctrl+Ctrl+K", "Ctrl", "Alt+", "F12", "Shift+F12", "Ctrl+A+B", "foo"):
+            with self.assertRaises(ValueError):
+                hotkeys.normalize(value, "win32")
+
     def test_native_code_and_safe_choices(self):
         self.assertEqual(hotkeys.windows("Ctrl+Shift+D"), (68, 0x4006))
         self.assertEqual(hotkeys.mac("Ctrl+Option+D"), (2, 6144))

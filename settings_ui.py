@@ -154,6 +154,7 @@ class SettingsWindow(Gtk.Window):
         if not item.get_active():
             return
         self.stop_test()
+        self.capture_key.set_active(False)
         self.message.hide()
         self.password.set_text("")
         self.title_label.set_text(PAGES[name][0])
@@ -567,34 +568,38 @@ class SettingsWindow(Gtk.Window):
         self.demo_text.set_opacity(1 if settings["preview"] else 0)
 
     def shortcuts_page(self):
-        keys = shortcuts.desktop_keys()
-        selector = label("Unavailable", "setting-detail")
-        if keys:
-            names = hotkeys.choices("linux")
-            choices = [hotkeys.gnome(name) or "Off" for name in names]
-            active = (keys.get_strv(shortcuts.HOTKEY) or ["Off"])[0]
-            if active not in choices:
-                choices.insert(0, active)
-                names.insert(0, active)
-            selector = Gtk.DropDown.new_from_strings(names)
-            selector.set_enable_search(True)
-            selector.set_selected(choices.index(active))
-            selector.set_valign(Gtk.Align.CENTER)
-            selector.set_tooltip_text("Dictation key")
-
-            def change_key(widget, *_):
-                value = choices[widget.get_selected()]
-                if not keys.set_strv(shortcuts.HOTKEY, [] if value == "Off" else [value]):
-                    self.feedback("GNOME could not save this shortcut.", True)
-                    current = (keys.get_strv(shortcuts.HOTKEY) or ["Off"])[0]
-                    if current in choices:
-                        widget.set_selected(choices.index(current))
-                else:
-                    self.message.hide()
-            selector.connect("notify::selected", change_key)
-        self.key_selector = selector
+        self.warned_key = None
+        self.keys = shortcuts.desktop_keys()
+        self.key_selector = Gtk.DropDown.new_from_strings([])
+        self.key_selector.set_enable_search(True)
+        self.key_selector.set_tooltip_text("Dictation key")
+        self.key_selector.set_valign(Gtk.Align.CENTER)
+        self.key_entry = Gtk.Entry(placeholder_text="Ctrl+Alt+K or Off", hexpand=True, width_chars=13)
+        self.key_entry.set_max_length(100)
+        self.key_entry.connect("activate", self.apply_custom)
+        self.key_entry.connect("changed", self.reset_warning)
+        self.capture_key = Gtk.ToggleButton(label="Record keys")
+        self.capture_key.connect("toggled", self.record_keys)
+        apply_key = button("Use this shortcut", self.apply_custom, title="Apply", css="primary")
+        custom = box(self.key_entry, self.capture_key, apply_key, space=8)
+        if self.keys:
+            self.preset_names = hotkeys.choices("linux")
+            self.preset_keys = [hotkeys.gnome(name) for name in self.preset_names]
+            self.sync_shortcut()
+            self.key_selector.connect("notify::selected", self.change_preset)
+        else:
+            self.key_selector.set_sensitive(False)
+            self.key_entry.set_placeholder_text("Unavailable")
+            custom.set_sensitive(False)
+        capture = Gtk.EventControllerKey()
+        capture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        capture.connect("key-pressed", self.capture_press)
+        self.add_controller(capture)
+        self.connect("notify::is-active", lambda *_: self.capture_key.set_active(False))
         return box(group("Across apps",
-                   row("Dictate at the cursor", "Hold to talk or tap once to start and again to finish.", selector),
+                   row("Dictate at the cursor", "Hold to talk or tap once to start and again to finish.", self.key_selector),
+                   custom,
+                   detail("Type a shortcut or record one, then click Apply. Press Esc to cancel capture. Global shortcuts take priority over app shortcuts."),
                    self.toggle_row("quick", "Clipboard shortcut", "Ctrl + Super + Space records into the editor and copies the result.")),
                    group("In the editor",
                          row("Start or finish dictation", "", keycaps("Ctrl", "Space")),
@@ -603,6 +608,84 @@ class SettingsWindow(Gtk.Window):
                          row("Cancel recording", "", keycaps("Esc")),
                          row("Open settings", "", keycaps("Ctrl", ","))),
                    vertical=True, space=22)
+
+    def reset_warning(self, *_):
+        self.warned_key = None
+
+    def sync_shortcut(self):
+        self.syncing_key = True
+        active = (self.keys.get_strv(shortcuts.HOTKEY) or [""])[0]
+        if not hasattr(self, "key_values"):
+            self.key_values = self.preset_keys.copy()
+            self.key_selector.set_model(Gtk.StringList.new(self.preset_names))
+        model = self.key_selector.get_model()
+        if active not in self.key_values:
+            self.key_values.append(active)
+            model.append(shortcuts.display_key(active))
+        index = self.key_values.index(active)
+        self.key_selector.set_selected(index)
+        self.key_entry.set_text(model.get_string(index))
+        self.syncing_key = False
+
+    def change_preset(self, widget, *_):
+        if self.syncing_key:
+            return
+        self.capture_key.set_active(False)
+        self.save_shortcut(self.key_values[widget.get_selected()])
+
+    def record_keys(self, button):
+        active = button.get_active()
+        button.set_label("Press keys…" if active else "Record keys")
+        if active:
+            self.message.hide()
+            button.grab_focus()
+
+    def capture_press(self, controller, key, code, state):
+        if not self.capture_key.get_active():
+            return False
+        event = controller.get_current_event()
+        if event.is_modifier():
+            return True
+        state &= Gtk.accelerator_get_default_mod_mask()
+        self.capture_key.set_active(False)
+        if key == Gdk.KEY_Escape and not state:
+            return True
+        # Use the base symbol so Shift+1 binds the physical 1 key, not Shift+!.
+        ok, entries, values = self.get_display().map_keycode(code)
+        if ok:
+            key = next((v for e, v in zip(entries, values) if e.group == event.get_layout() and e.level == 0), key)
+        self.key_entry.set_text(shortcuts.display_key(Gtk.accelerator_name(key, state)))
+        return True
+
+    def apply_custom(self, *_):
+        self.capture_key.set_active(False)
+        try:
+            value = shortcuts.parse_accelerator(self.key_entry.get_text())
+        except ValueError as exc:
+            self.feedback(str(exc), True)
+            return
+        if value:
+            _, key, mods = Gtk.accelerator_parse(value)
+            if (not mods & ~Gdk.ModifierType.SHIFT_MASK and
+                    (Gdk.keyval_to_unicode(key) or key in (Gdk.KEY_Delete, Gdk.KEY_BackSpace, Gdk.KEY_Tab, Gdk.KEY_Return))
+                    and self.warned_key != value):
+                self.warned_key = value
+                self.feedback("This will take over a typing key in all apps. Click Apply again to confirm.", True)
+                return
+        self.save_shortcut(value)
+
+    def save_shortcut(self, value):
+        current = (self.keys.get_strv(shortcuts.HOTKEY) or [""])[0]
+        try:
+            if not shortcuts.same_key(value, current):
+                if not shortcuts.available(value):
+                    raise RuntimeError("Shortcut already in use. Your previous shortcut is unchanged.")
+                if not self.keys.set_strv(shortcuts.HOTKEY, [value] if value else []):
+                    raise RuntimeError("GNOME could not save this shortcut.")
+            self.message.hide()
+        except RuntimeError as exc:
+            self.feedback(str(exc), True)
+        self.sync_shortcut()
 
     def vocabulary_page(self):
         self.entry = Gtk.Entry(placeholder_text="Name, place or technical term", hexpand=True)

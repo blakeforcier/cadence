@@ -155,6 +155,50 @@ class WindowTests(unittest.TestCase):
         self.window.change_key()
         self.assertEqual(self.window.settings.value("hotkey"), "Off")
 
+    def test_capture_keys_then_apply(self):
+        from PySide6.QtGui import QKeyEvent
+        from PySide6.QtCore import Qt, QEvent
+        w = self.window
+        for system, code, mods, expected in [
+            ("win32", 0xBF, Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier, "Ctrl+Alt+Shift+Slash"),
+            ("darwin", 44, Qt.ControlModifier | Qt.AltModifier, "Option+Cmd+Slash"),
+            ("darwin", 0, Qt.MetaModifier | Qt.ShiftModifier, "Ctrl+Shift+A"),
+        ]:
+            with patch.object(app.sys, "platform", system):
+                before = w.active_key
+                w.capture_key.click()
+                w.capture_key.event(QKeyEvent(QEvent.KeyPress, Qt.Key_Control, mods, 0, 0, 0))
+                self.assertTrue(w.capture_key.isChecked())
+                w.capture_key.event(QKeyEvent(QEvent.KeyPress, Qt.Key_Slash, mods, 0, code, 0))
+                self.assertEqual(w.key.currentText(), expected)
+                self.assertEqual(w.active_key, before)
+                w.apply_key.click()
+                self.assertEqual(w.settings.value("hotkey"), expected)
+
+    def test_manual_shortcut_and_conflict(self):
+        w = self.window
+        expected = "Ctrl+Shift+F16"
+        w.key.setCurrentText("shift + ctrl + f16")
+        w.change_key()
+        self.assertEqual(w.active_key, expected)
+        self.native.bind.return_value = False
+        w.key.setCurrentText("Alt+Home")
+        w.change_key()
+        self.assertEqual(w.key.currentText(), expected)
+        self.assertIn("unavailable", w.hint.text())
+        self.assertEqual(w.settings.value("hotkey"), expected)
+        calls = self.native.bind.call_count
+        w.key.setCurrentText("Ctrl+Ctrl+X")
+        w.change_key()
+        self.assertEqual(self.native.bind.call_count, calls)
+
+    def test_typing_key_requires_confirmation(self):
+        w = self.window
+        w.select_key("Space")
+        with patch.object(app.QMessageBox, "question", return_value=app.QMessageBox.No):
+            w.change_key()
+        self.assertEqual(w.active_key, "F10")
+
     def test_no_restart_mid_turn_or_draft(self):
         self.window.busy = True
         self.window.apply_when_idle()

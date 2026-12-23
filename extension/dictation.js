@@ -91,6 +91,22 @@ export default class Dictation {
                 if (!this._glow?.closeTones())
                     this._finish(true);
             });
+        // Mutter tracks both built-in bindings and grabs owned by other apps.
+        this._shortcuts = Gio.DBusExportedObject.wrapJSObject(
+            `<node><interface name="io.github.Cadence.Shortcuts">
+                <method name="Available"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+            </interface></node>`, {
+                Available(binding) {
+                    if (!binding || binding.length > 128)
+                        return false;
+                    const action = global.display.grab_accelerator(binding, Meta.KeyBindingFlags.NONE);
+                    if (!action)
+                        return false;
+                    global.display.ungrab_accelerator(action);
+                    return true;
+                },
+            });
+        this._shortcuts.export(Gio.DBus.session, '/io/github/Cadence/Shortcuts');
         this._panel = new CadencePanel(settings, HOTKEY, () => this._startFromPanel(),
             discard => this._finish(discard));
         this._launch();
@@ -600,6 +616,8 @@ export default class Dictation {
         if (this._panelStart)
             GLib.source_remove(this._panelStart);
         this._panelStart = 0;
+        this._shortcuts?.unexport();
+        this._shortcuts = null;
         this._panel?.destroy();
         this._panel = null;
         if (this._selecting)

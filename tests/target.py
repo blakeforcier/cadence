@@ -38,6 +38,19 @@ if live_update:
     GLib.timeout_add(50, install_during_recording)
 
 
+if os.getenv("CADENCE_TEST_SHORTCUTS"):
+    import shortcuts
+    def check_shortcuts():
+        if not (Path(os.environ["XDG_RUNTIME_DIR"]) / "cadence-active").exists():
+            return True
+        checks = [shortcuts.available(key) for key in ["F10", "<Alt>Tab", "<Control><Alt><Shift>F8"]]
+        print("Shortcut availability", checks, flush=True)
+        if checks == [False, False, True]:
+            (Path.home() / "shortcut-ok").touch()
+        return False
+    GLib.timeout_add(50, check_shortcuts)
+
+
 def changed(buf):
     if not live_update or "updated test" in buf.props.text:
         loop.quit()
@@ -46,6 +59,8 @@ def changed(buf):
 view.get_buffer().connect("changed", changed)
 GLib.timeout_add_seconds(45, loop.quit)
 loop.run()
+if os.getenv("CADENCE_TEST_SHORTCUTS"):
+    assert (Path.home() / "shortcut-ok").exists()
 text = view.get_buffer().props.text
 assert "wikipedia" in text.lower(), f"Unexpected text {text!r}"
 if live_update:
