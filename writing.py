@@ -61,6 +61,11 @@ def tone_label(settings, app_id="", host=""):
     return effective(settings, app_id, host)["tone"]
 
 
+def quick_light(style):
+    """Only emoji placement remains after a successful SMART transcription."""
+    return style["tone"] == "As spoken" and style["emojis"] == "Light" and not style["note"].strip()
+
+
 def guidance(style):
     tone = TONES[style["tone"]]
     note = style["note"].strip()

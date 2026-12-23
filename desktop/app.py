@@ -28,7 +28,7 @@ def load_components():
     _, files = updates.verify((data / "updates/current.bin").read_bytes())
     if files["desktop/app.py"] != Path(__file__).read_bytes():
         raise ImportError("Cadence update changed during launch")
-    names = ("engine.py", "writing.py", "websites.py", "antigravity_acp.py", "gemini.py",
+    names = ("engine.py", "editor_server.py", "writing.py", "websites.py", "antigravity_acp.py", "gemini.py",
              "desktop/integration.py", "desktop/models.py", "desktop/options.py", "desktop/floating.py",
              "desktop/turns.py", "desktop/mac_bridge.py", "desktop/windows_bridge.py")
     names += tuple(name for name in files if name.startswith("extension/") and

@@ -34,7 +34,7 @@ DESKTOP
 cp -r extension/{extension.js,metadata.json,schemas} "$ext/"
 cp -r extension "$app/"
 glib-compile-schemas --strict "$ext/schemas"
-cp audio.py media.py websites.py writing.py preferences.py engine.py gemini.py gemini_live.py antigravity_acp.py "$app/"
+cp audio.py media.py websites.py writing.py preferences.py engine.py editor_server.py gemini.py gemini_live.py antigravity_acp.py "$app/"
 ln -s "$root/.runtime" "$app/.runtime"
 # Replace the microphone entry point only in the private test copy.
 cp worker.py "$app/worker.py"
@@ -65,7 +65,7 @@ if os.getenv("CADENCE_TEST_LIVE") or os.getenv("CADENCE_TEST_TONE"):
             return json.dumps(self.messages.pop(0))
     gemini_live.connect = lambda *_: nullcontext(Simulated())
     if os.getenv("CADENCE_TEST_TONE"):
-        def rewrite(text, words, style_guide):
+        def rewrite(text, words, style_guide, *, editor=None):
             assert writing.TONES["Personal"] in style_guide
             assert "Emoji level: Moderate" in style_guide
             return "Wikipedia Personal thanks"

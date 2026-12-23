@@ -9,6 +9,7 @@ import soxr
 from threading import Lock
 
 import engine
+import editor_server
 import gemini
 import antigravity_acp
 import writing
@@ -24,8 +25,7 @@ HOLD = .32
 def quick_light(style, options):
     """Gemini SMART has already handled punctuation and corrections."""
     return (options.get("fast_light", False) and options.get("provider") == "live"
-            and options["clean"] and style["tone"] == "As spoken"
-            and style["emojis"] == "Light" and not style["note"].strip())
+            and options["clean"] and writing.quick_light(style))
 
 
 class Gesture:
@@ -93,7 +93,7 @@ class Recording:
             # The final request always sends the complete prompt. llama.cpp reuses
             # only the matching prefix if the user changes tone during dictation.
             prefix = engine.prompt("", words=options["words"], style_guide=guide).rsplit(b"<draft>", 1)[0]
-            self.editor = models.PreparedEditor(prefix)
+            self.editor = editor_server.PreparedEditor(prefix)
 
     def close_editor(self):
         if self.editor:

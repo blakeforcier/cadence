@@ -32,15 +32,21 @@ def wav_bytes(pcm):
     return out.getvalue()
 
 
-def run(tool, args, data, cpu=False):
-    executable = RUNTIME / "usr/bin" / tool
+def runtime_env(cpu):
     env = dict(os.environ, LD_LIBRARY_PATH=f"{LIB}:{LIB}/llama",
                LD_PRELOAD=str(RUNTIME / "setup.so"),
                CADENCE_BACKENDS=str(LIB / "ggml/backends0"),
                GGML_VK_DISABLE_COOPMAT2="1", GGML_VK_VISIBLE_DEVICES="0")
-    cpu = cpu or os.getenv("CADENCE_CPU") == "1"
     if cpu:
         env["CADENCE_BACKENDS"] = str(LIB / "ggml/cpu")
+    return env
+
+
+def run(tool, args, data, cpu=False):
+    executable = RUNTIME / "usr/bin" / tool
+    cpu = cpu or os.getenv("CADENCE_CPU") == "1"
+    env = runtime_env(cpu)
+    if cpu:
         args = [*args, *(["-ng"] if tool == "whisper-cli" else ["-ngl", "0"])]
     # Seekable RAM file. Neither speech nor prompts go in command arguments.
     with os.fdopen(os.memfd_create("cadence"), "w+b") as source:
@@ -104,12 +110,14 @@ def revise(text, instruction="", words="", style_guide="", *, editor=None):
     data = prompt(text, instruction, words, style_guide)
     if len(data) > 10_000:
         raise EngineError("Select a shorter passage to edit.")
-    if sys.platform in ("win32", "darwin"):
-        from desktop.models import complete
-        output = editor.complete(data) if editor else complete(data)
-        if not output:
-            raise EngineError("No revision returned. Your draft is unchanged.")
-        return output
+    from editor_server import complete
+    output = editor.complete(data) if editor else complete(data)
+    if not output:
+        raise EngineError("No revision returned. Your draft is unchanged.")
+    return output
+
+
+def linux_revision(data):
     output = run("llama-completion", [
         "-m", MODELS / "editor.gguf", "--temp", "0",
         "-c", "8192", "--no-warmup", "-n", "3072", "--no-display-prompt",
@@ -134,7 +142,7 @@ def apply_style(text, style, words="", *, local_cleanup=False, editor=None):
     style = writing.normalize(style)
     guide = writing.guidance(style)
     if local_cleanup or guide:
-        text = revise(text, words=words, style_guide=guide, **({"editor": editor} if editor else {}))
+        text = revise(text, words=words, style_guide=guide, editor=editor)
     result = writing.apply_emojis(text, style["emojis"])
     if not result:
         raise EngineError("The writing style left no text.")
@@ -142,7 +150,7 @@ def apply_style(text, style, words="", *, local_cleanup=False, editor=None):
 
 
 def process(audio, mode, draft="", language="en", clean=True, words="", provider="local",
-            prepared=None, style=None, check_follow_up=False):
+            prepared=None, style=None, check_follow_up=False, fast_light=True, editor=None, on_style=None):
     backend = {"gemini": gemini, "live": prepared,
                "antigravity": prepared or antigravity_acp}.get(provider)
     if backend:
@@ -151,7 +159,7 @@ def process(audio, mode, draft="", language="en", clean=True, words="", provider
         except (gemini.GeminiError, gemini_live.LiveError, antigravity_acp.AntigravityError) as exc:
             # Preserve the recording without ever retrying a paid request.
             text, heard, warning = process(audio, mode, draft, language, clean, words, style=style,
-                                           check_follow_up=check_follow_up)
+                                           check_follow_up=check_follow_up, on_style=on_style)
             return text, heard, f"{exc} {warning or 'Processed on device instead.'}"
         if not heard:
             raise EngineError("No speech detected. Check the microphone and try again.")
@@ -163,8 +171,13 @@ def process(audio, mode, draft="", language="en", clean=True, words="", provider
     # the editing command or spend a second model pass styling it.
     if not clean or (check_follow_up and follow_up(heard)):
         return heard, heard, None
+    style = writing.normalize(style)
+    if backend and provider == "live" and fast_light and writing.quick_light(style):
+        return writing.apply_emojis(text, "Light"), heard, None
+    if on_style and (not backend or writing.guidance(style)):
+        on_style()
     try:
-        return apply_style(text, style, words, local_cleanup=not backend), heard, None
+        return apply_style(text, style, words, local_cleanup=not backend, editor=editor), heard, None
     except EngineError as exc:
         result = writing.apply_emojis(text, writing.normalize(style)["emojis"])
         return result or text, heard, f"Kept the transcript. {exc}"

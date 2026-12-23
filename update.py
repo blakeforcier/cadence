@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent
 DATA = Path(GLib.get_user_data_dir())
 APP = DATA / "cadence-dictation"
 EXT = DATA / "gnome-shell/extensions/cadence@local"
-WORKER = ("worker.py", "websites.py", "writing.py", "audio.py", "media.py", "engine.py", "gemini.py", "gemini_live.py", "antigravity_acp.py", "preferences.py")
+WORKER = ("worker.py", "websites.py", "writing.py", "audio.py", "media.py", "engine.py", "editor_server.py", "gemini.py", "gemini_live.py", "antigravity_acp.py", "preferences.py")
 EDITOR = ("hotkeys.py", "updates.py", "widgets.py", "settings_ui.py", "styles_ui.py", "cadence.py", "shortcuts.py", "style.css", "cadence.svg")
 SHARED_ICONS = ("antigravity.png", "gemini-live.svg") + tuple(
     path.name for path in sorted((ROOT / "extension").glob("tone-*.svg")))

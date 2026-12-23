@@ -9,7 +9,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import updates
 
-LINUX = """update.py updates.py worker.py websites.py writing.py audio.py media.py engine.py
+LINUX = """update.py updates.py worker.py websites.py writing.py audio.py media.py engine.py editor_server.py
 gemini.py antigravity_acp.py preferences.py widgets.py settings_ui.py styles_ui.py cadence.py
 shortcuts.py style.css""".split()
 
