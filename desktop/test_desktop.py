@@ -178,6 +178,38 @@ class SpeechTests(unittest.TestCase):
             self.assertTrue(editor_server._lock.acquire(timeout=2))
             editor_server._lock.release()
 
+    def test_mac_live_rewrite_uses_prepared_editor_and_final_tone(self):
+        rec = speech.Recording.__new__(speech.Recording)
+        rec.live, rec.editor, rec.peak, rec.defer_live = Mock(), None, 100, False
+        rec.live.dictate.return_value = ("See you soon.", "See you soon.")
+        options = dict(provider="live", words="", clean=True, fast_light=True)
+        style = writing.normalize({"tone": "Formal"})
+        with patch("sys.platform", "darwin"), patch.object(speech.models, "ready", return_value=True), \
+                patch.object(editor_server, "PreparedEditor") as prepare, patch.object(editor_server, "complete") as cold:
+            rec.prepare_style(options, style)
+            editor = prepare.return_value
+            editor.complete.return_value = "See you soon!"
+            result = speech.Transcriber().process(rec, options, dict(style, tone="Personal"))
+            self.assertEqual(result, ("See you soon!", "See you soon.", "Gemini Live", False))
+            self.assertIn(writing.TONES["Personal"].encode(), editor.complete.call_args.args[0])
+            cold.assert_not_called()
+            rec.close_editor()
+            editor.cancel.assert_called_once()
+
+    def test_cancel_while_rewriting_reports_cancellation(self):
+        from contextlib import contextmanager
+        def request(prompt, warm=False):
+            if not warm:
+                editor.cancel()
+                raise OSError("Editor stopped")
+        @contextmanager
+        def server(prepared=None):
+            yield request
+        with patch.object(editor_server, "_server", server):
+            editor = editor_server.PreparedEditor(b"Prefix")
+            with self.assertRaisesRegex(speech.engine.EngineError, "canceled"):
+                editor.complete(b"Final prompt")
+
     def test_warmup_failure_uses_normal_editor(self):
         with patch.object(editor_server, "_server", side_effect=OSError), \
                 patch.object(editor_server, "complete", return_value="Edited") as fallback:

@@ -67,9 +67,10 @@ del updates.COMPONENTS
 sys.path.insert(0, sys.argv[3])
 with patch("PySide6.QtCore.QStandardPaths.writableLocation", return_value=sys.argv[4]):
     from desktop import app, turns
-    import engine
+    import engine, editor_server
 assert Path(turns.__file__).parent.parent == Path(sys.argv[3])
 assert Path(engine.__file__).parent == Path(sys.argv[3])
+assert Path(editor_server.__file__).parent == Path(sys.argv[3])
 """
         subprocess.run([sys.executable, "-I", "-B", "-c", script, str(Path.cwd()), updates.PUBLIC.hex(),
                         str(target), str(self.root)], check=True)
@@ -96,6 +97,7 @@ assert Path(engine.__file__).parent == Path(sys.argv[3])
         self.assertEqual(model.read_text(), "preserve")
         self.assertTrue((data / "gnome-shell/extensions/cadence@local/current").exists())
         self.assertTrue((folder / "hotkeys.py").exists())
+        self.assertTrue((folder / "editor_server.py").exists())
 
 
 class KeyTests(unittest.TestCase):

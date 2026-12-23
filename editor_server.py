@@ -40,9 +40,11 @@ class PreparedEditor:
         except Exception as exc:
             # A failed preparation must not lose the actual edit. Fall back to
             # the usual one-shot editor unless generation already started.
-            if not generating:
+            if self.result.done():
+                return
+            if not generating or self.closed.is_set():
                 self.result.set_result(None)
-            elif not self.result.done():
+            else:
                 self.result.set_exception(exc)
         finally:
             _lock.release()
