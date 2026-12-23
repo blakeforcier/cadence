@@ -11,12 +11,14 @@ import sys
 from threading import Event, Lock, Thread
 import time
 
-from gi.repository import GLib
-
-import preferences
-
 RUNTIME = Path(__file__).resolve().parent / ".runtime"
-PROFILE = Path(GLib.get_user_config_dir()) / "cadence-dictation/google-cloud"
+DESKTOP = sys.platform in ("darwin", "win32")
+if DESKTOP:
+    config = (Path(os.environ["LOCALAPPDATA"]) if sys.platform == "win32"
+              else Path.home() / "Library/Application Support")
+    PROFILE = config / "Cadence/google-cloud"
+else:
+    PROFILE = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "cadence-dictation/google-cloud"
 ADC = PROFILE / "application_default_credentials.json"
 MODEL = "gemini-transcribe-live-1"
 CHUNK = 2560  # 80 ms at 16 kHz, 16-bit mono
@@ -31,6 +33,28 @@ class LiveError(Exception):
     """Only safe messages reach the editor and GNOME."""
 
 
+def cloud_command():
+    if not DESKTOP:
+        return [str(RUNTIME / "google-cloud-sdk/bin/gcloud")]
+    import shutil
+    if sys.platform == "win32":
+        roots = [Path(os.environ[var]) / "Google/Cloud SDK/google-cloud-sdk"
+                 for var in ("LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)") if var in os.environ]
+        python = Path(sys.prefix) / "python.exe"
+    else:
+        roots = [Path.home() / "google-cloud-sdk", Path("/opt/homebrew/share/google-cloud-sdk"),
+                 Path("/usr/local/share/google-cloud-sdk")]
+        python = Path(sys.prefix) / "bin/python3.12"
+    cli = shutil.which("gcloud.cmd" if sys.platform == "win32" else "gcloud")
+    if cli:
+        roots.append(Path(cli).resolve().parent.parent)
+    for root in roots:
+        script = root / "lib/gcloud.py"
+        if script.is_file():
+            return [str(python), "-E", "-s", str(script)]
+    raise LiveError("Install Google Cloud CLI and restart Cadence to sign in.")
+
+
 def gcloud(action, *args, stop=None):
     # Keep Cadence's ADC entirely separate from the user's usual CLI profile.
     PROFILE.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -38,11 +62,11 @@ def gcloud(action, *args, stop=None):
            if not k.startswith(("CLOUDSDK_", "GOOGLE_", "GEMINI_"))}
     env.update(CLOUDSDK_CONFIG=str(PROFILE), CLOUDSDK_CORE_DISABLE_USAGE_REPORTING="1",
                CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK="1")
-    cli = RUNTIME / "google-cloud-sdk/bin/gcloud"
-    cmd = [str(cli), "auth", "application-default", action, "--quiet", *args]
+    cmd = [*cloud_command(), "auth", "application-default", action, "--quiet", *args]
     try:
         with subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL) as proc:
+                              stderr=subprocess.DEVNULL,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as proc:
             deadline = time.monotonic() + (240 if action == "login" else 15)
             while True:
                 if (stop and stop.is_set()) or time.monotonic() >= deadline:
@@ -167,7 +191,8 @@ def verify(project, region):
 
 class LiveSession:
     """One manual turn per recording. The audio owner feeds it from the GTK timer."""
-    def __init__(self, settings, edit):
+    def __init__(self, settings, edit, *, selected=None):
+        self.selected = selected
         self.project = settings.get("live_project", "")
         self.region = settings.get("live_region", "us")
         self.smart = settings["clean"] and not edit
@@ -199,6 +224,9 @@ class LiveSession:
         self.preview = ""
 
     def _selected(self):
+        if self.selected is not None:
+            return self.selected()
+        import preferences
         prefs = preferences.load()
         return (prefs["provider"] == "live" and prefs.get("live_project") == self.project and
                 prefs.get("live_region", "us") == self.region)

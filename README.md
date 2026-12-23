@@ -20,6 +20,8 @@
 <p align="center"><em>“Let’s meet at the coffee shop on Thursday. Actually, make that Friday at ten.”</em><br>
 Cadence keeps Friday. Choose <strong>Full transcript</strong> to see both dates.</p>
 
+**Windows and Mac** · [Download the desktop preview](https://github.com/blakeforcier/cadence/releases/tag/v0.2.0-preview.1) · [Setup and supported features](desktop/README.md). The demos show the Ubuntu version.
+
 ## Install on Ubuntu
 
 **Requirements** · Ubuntu 26.04 LTS with GNOME 50, an Intel or AMD 64-bit processor, internet for setup and 5 GB free.
