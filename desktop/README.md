@@ -12,15 +12,17 @@ These are test builds for Windows x64 and macOS 14 or later. Each archive includ
 
 ## Shortcuts and updates
 
-Click **Record keys**, press the shortcut you want, then click **Apply**. Esc cancels capture. You can also type in the **Shortcut** field or choose a preset. Try `Ctrl+Alt+Shift+K` on Windows or `Cmd+Option+Left` on Mac. Choose **Off** to release the shortcut. Each computer remembers its own choice.
+Click the shortcut under **Start dictation** or open **Settings → Shortcuts**. Click **Record keys**, press the shortcut you want, then click **Apply**. Esc cancels capture. You can also type a shortcut or choose a preset. Choose **Off** to release it. Each computer remembers its own choice.
 
-Use one key with any combination of supported modifiers. Letters, digits, punctuation, arrows, navigation keys, number-pad keys and extended function keys are supported. Mac key names use physical US keyboard positions. Modifier-only shortcuts and some hardware or system-reserved keys are unavailable. Windows reserves F12. If global registration fails, the previous key stays active. Shortcuts used only inside other apps can still be overridden. Cadence asks before taking over an ordinary typing key.
+On Windows, choose **Right Alt** to dedicate that key to dictation. Release any conflicting binding in other dictation apps first. Use Left Alt for normal shortcuts. Windows keyboards with AltGr may send Ctrl with Right Alt, in which case Cadence leaves it to the keyboard layout. Only this preset uses a Windows keyboard hook. It filters for Right Alt and does not store keystrokes. Enable **Hold to talk only** to finish on every release, including a short tap. Without it you can also tap to start and tap again to stop.
+
+Use one key with any combination of supported modifiers. Letters, digits, punctuation, arrows, navigation keys, number-pad keys and extended function keys are supported. Mac key names use physical US keyboard positions. Other modifier-only shortcuts and some hardware or system-reserved keys are unavailable. Windows reserves F12. If global registration fails, the previous key stays active. Shortcuts used only inside other apps can still be overridden. Cadence asks before taking over an ordinary typing key.
 
 Preview 2 is the first version with automatic updates. Quit the old app from the tray or menu bar before replacing the whole app or extracted folder. The app checks GitHub on launch and every 30 minutes while running. Choose **Check now** to check immediately. Uncheck **Automatic updates** to stop background checks. App updates are verified and saved locally. They load the next time Cadence starts. Cadence can restart automatically while hidden and idle with an empty draft. An open editor or a nonempty draft delays the change until a restart. After the first automatic update, you can also click **Restart to update** with an empty draft. Native runtime, launcher and model upgrades need a new download.
 
 ## Get the new features
 
-Launch Preview 2, click **Check now**, then quit from the tray or menu bar and reopen Cadence after the update downloads. Look for **Settings** beside the Cadence logo. The original Preview 2 archive contains the earlier UI until the first signed update loads.
+Launch Preview 2, click **Check now**, then quit from the tray or menu bar and reopen Cadence after the update downloads. Look for **Settings** beside the Cadence logo. In the redesigned editor, **Check now** is under **Settings → Updates**. The original Preview 2 archive contains the earlier UI until the first signed update loads.
 
 In **Settings → Models**, install either or both optional downloads. Cadence verifies each download before installing it on this computer.
 
@@ -37,7 +39,7 @@ The English model still works with no downloads. On Windows, multilingual recogn
 2. Focus a document. Hold your shortcut to talk, or tap once to start and again to finish. With the default **F10**, Mac keyboards with media keys may need **Fn + F10**. Allow Cadence under **System Settings → Privacy & Security → Accessibility** on Mac for paste and supported field information.
 3. The pill shows voice activity, the active tone and the timer. Click the tone icon to change tone or emoji level for this recording. **Esc** closes the choices or cancels a recording. The border, shimmer, color, live captions and after-paste toolbar are adjustable under **Settings → Overlay**. Each recording is limited to three minutes.
 4. Use **Undo**, **Redo**, **Full transcript** or **Voice edit** on the 15-second toolbar. You can also select text in a supported app and dictate an edit or give a follow-up command like “Make it shorter.” Review cards let you insert, copy, open the editor or discard. A new recording moves a pending review into the editor.
-5. Closing the editor keeps Cadence in the Windows tray or Mac menu bar. From there you can start, finish and cancel dictation, open settings or **Quit**. Starting at sign-in and the copy-only shortcut are opt-in under **Dictation**.
+5. Closing the editor keeps Cadence in the Windows tray or Mac menu bar. From there you can start, finish and cancel dictation, open settings or **Quit**. **Settings → Dictation** controls paste and sign-in startup. On Windows a sign-in launch stays in the tray, and opening Cadence again brings back the editor. The copy-only shortcut is under **Shortcuts**.
 
 ## Writing styles
 
@@ -47,7 +49,7 @@ Website rules take precedence over app rules. When site rules or remembering are
 
 ## Processing
 
-Choose the provider in the main window. **On device** is the default. Cloud options send audio and vocabulary to Google, may incur charges and use separate sign-ins per computer. If a request fails Cadence tries on-device recognition. See [provider details and privacy](../README.md#what-goes-to-google).
+Click the provider badge or open **Settings → Processing**. **On device** is the default. Cloud options send audio and vocabulary to Google, may incur charges and use separate sign-ins per computer. If a request fails Cadence tries on-device recognition. See [provider details and privacy](../README.md#what-goes-to-google).
 
 - **Gemini Live** streams while you speak. Install Google Cloud CLI, restart Cadence, enter a billing-enabled project ID, choose US or EU and click **Sign in**. Credentials use a separate configuration in `%LOCALAPPDATA%\Cadence\google-cloud` or `~/Library/Application Support/Cadence/google-cloud`. **Sign out** revokes access. Canceling cannot retract streamed audio.
 - **Antigravity** uses a separately installed Google Antigravity CLI. Run `agy login` first. The CLI must support audio over ACP and may retain conversation history.

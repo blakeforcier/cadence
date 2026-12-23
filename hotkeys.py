@@ -4,6 +4,8 @@ import string
 FUNCTIONS = ("F10", "F7", "F6", "F12", "F1", "F2", "F3", "F4", "F5", "F8", "F9", "F11")
 KEYS = ("Space", *string.ascii_uppercase, *string.digits, *FUNCTIONS)
 WIN_MODS = {"Ctrl": 2, "Alt": 1, "Shift": 4, "Win": 8}
+RIGHT_ALT = "Right Alt"
+VK_RMENU = 0xA5
 MAC_MODS = {"Ctrl": 4096, "Option": 2048, "Shift": 512, "Cmd": 256}
 WIN = {k: ord(k) for k in string.ascii_uppercase + string.digits}
 WIN.update({f"F{i}": 0x6f + i for i in range(1, 25)})
@@ -44,6 +46,8 @@ def combinations(platform):
 def choices(platform):
     """Suggested shortcuts only. Capture and manual entry accept many more."""
     functions = [key for key in FUNCTIONS if not (platform == "win32" and key == "F12")]
+    if platform == "win32":
+        functions.insert(1, RIGHT_ALT)
     keys = [k for k in KEYS if k != "F12" or platform != "win32"]
     return [*functions, "Off", *(f"{mods}+{key}" for mods in combinations(platform) for key in keys)]
 
@@ -53,6 +57,8 @@ def normalize(value, platform):
         raise ValueError("Enter a shortcut.")
     if value.strip().lower() == "off":
         return "Off"
+    if platform == "win32" and value.strip().lower() in ("right alt", "rightalt", "ralt"):
+        return RIGHT_ALT
     macos = platform == "darwin"
     codes = MAC if macos else WIN
     names = {key.lower(): key for key in codes}
@@ -76,6 +82,8 @@ def normalize(value, platform):
 
 
 def from_native(code, modifiers, platform):
+    if platform == "win32" and code == VK_RMENU and not modifiers:
+        return RIGHT_ALT
     codes = MAC if platform == "darwin" else WIN
     key = next((name for name, number in codes.items() if code == number), None)
     if not key:
@@ -93,6 +101,8 @@ def gnome(value):
 
 def windows(value):
     *mods, key = normalize(value, "win32").split("+")
+    if key == RIGHT_ALT:
+        return VK_RMENU, 0x4000
     return WIN[key], 0x4000 | sum(WIN_MODS[m] for m in mods)  # MOD_NOREPEAT
 
 

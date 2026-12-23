@@ -1,11 +1,96 @@
-"""Register only the selected shortcut with the OS. Remember the foreground destination for paste."""
+"""Global dictation shortcut and the foreground destination for paste."""
 import ctypes as ct
 from ctypes import wintypes
 import sys
+from threading import Event, Thread
 
 import hotkeys
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QTimer
+
+
+def show_editor(hwnd):
+    api = ct.windll.user32
+    window = wintypes.HWND(hwnd)
+    if not api.IsWindowVisible(window):
+        api.ShowWindow(window, 5)  # SW_SHOW
+
+
+class RightAlt:
+    """Windows cannot register a side-specific modifier with RegisterHotKey.
+
+    Only run the hook for this binding. Keep its message loop off the UI
+    thread so a slow foreground accessibility query cannot time it out.
+    """
+    def __init__(self, pressed, released):
+        self.pressed, self.released = pressed, released
+        self.down = False
+        self.ready = Event()
+        self.handle = None
+        self.thread = Thread(target=self.run, daemon=True, name="Cadence Right Alt")
+
+    def consume(self, vk, up, api):
+        if vk != hotkeys.VK_RMENU:
+            return False
+        if up:
+            if not self.down:
+                return False
+            self.down = False
+            self.released.emit()
+        elif not self.down:
+            # AltGr layouts synthesize Ctrl before Right Alt. Leave those and
+            # chords started with another modifier to Windows.
+            if any(api.GetAsyncKeyState(k) & 0x8000 for k in (16, 17, 0xA4, 91, 92)):
+                return False
+            self.down = True
+            self.pressed.emit()
+        return True
+
+    def run(self):
+        try:
+            self.listen()
+        finally:
+            self.ready.set()  # Always unblock bind(), even if API setup fails.
+
+    def listen(self):
+        api = ct.WinDLL("user32")
+        proc = ct.WINFUNCTYPE(ct.c_ssize_t, ct.c_int, wintypes.WPARAM, wintypes.LPARAM)
+        api.SetWindowsHookExW.restype = wintypes.HANDLE
+        api.SetWindowsHookExW.argtypes = [ct.c_int, proc, wintypes.HINSTANCE, wintypes.DWORD]
+        api.CallNextHookEx.restype = ct.c_ssize_t
+        api.CallNextHookEx.argtypes = [wintypes.HANDLE, ct.c_int, wintypes.WPARAM, wintypes.LPARAM]
+        api.UnhookWindowsHookEx.argtypes = [wintypes.HANDLE]
+
+        @proc
+        def dispatch(code, message, address):
+            if code == 0 and message in (0x100, 0x101, 0x104, 0x105):
+                vk = wintypes.DWORD.from_address(address).value
+                if self.consume(vk, message in (0x101, 0x105), api):
+                    return 1
+            return api.CallNextHookEx(None, code, message, address)
+
+        msg = wintypes.MSG()
+        api.PeekMessageW(ct.byref(msg), None, 0, 0, 0)  # create the thread queue
+        self.handle = api.SetWindowsHookExW(13, dispatch, None, 0)  # WH_KEYBOARD_LL
+        self.ready.set()
+        if self.handle:
+            try:
+                while api.GetMessageW(ct.byref(msg), None, 0, 0) > 0:
+                    api.DispatchMessageW(ct.byref(msg))
+            finally:
+                api.UnhookWindowsHookEx(self.handle)
+
+    def start(self):
+        try:
+            self.thread.start()
+        except RuntimeError:
+            return False
+        self.ready.wait()
+        return bool(self.handle)
+
+    def stop(self):
+        ct.windll.user32.PostThreadMessageW(self.thread.native_id, 0x12, 0, 0)  # WM_QUIT
+        self.thread.join(1)
 
 
 class Windows(QAbstractNativeEventFilter):
@@ -15,6 +100,7 @@ class Windows(QAbstractNativeEventFilter):
     def __init__(self, app, pressed, released):
         super().__init__()
         self.extra = {}
+        self.right_alt = None
         self.api = ct.windll.user32
         self.api.GetForegroundWindow.restype = wintypes.HWND
         self.pressed = pressed
@@ -26,6 +112,9 @@ class Windows(QAbstractNativeEventFilter):
 
     def unregister(self):
         self.timer.stop()
+        if self.right_alt:
+            self.right_alt.stop()
+            self.right_alt = None
         if self.registered:
             self.api.UnregisterHotKey(None, self.ID)
             self.registered = False
@@ -36,6 +125,15 @@ class Windows(QAbstractNativeEventFilter):
             self.unregister()
             return True
         key, mask = hotkeys.windows(value)
+        if key == hotkeys.VK_RMENU:
+            if self.right_alt:
+                return True
+            hook = RightAlt(self.pressed, self.released)
+            if not hook.start():
+                return False
+            self.unregister()
+            self.right_alt = hook
+            return True
         new_id = self.ID ^ 1
         if not self.api.RegisterHotKey(None, new_id, mask, key):
             return False

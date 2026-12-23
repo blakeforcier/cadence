@@ -99,6 +99,18 @@ assert Path(engine.__file__).parent == Path(sys.argv[3])
 
 
 class KeyTests(unittest.TestCase):
+    def test_windows_right_alt(self):
+        self.assertIn("Right Alt", hotkeys.choices("win32"))
+        self.assertEqual(hotkeys.windows("RightAlt"), (0xA5, 0x4000))
+        self.assertEqual(hotkeys.from_native(0xA5, [], "win32"), "Right Alt")
+        for platform in ("darwin", "linux"):
+            self.assertNotIn("Right Alt", hotkeys.choices(platform))
+            with self.assertRaises(ValueError):
+                hotkeys.normalize("Right Alt", platform)
+        for value in ("Alt", "Left Alt", "Ctrl+Right Alt", "AltGr"):
+            with self.assertRaises(ValueError):
+                hotkeys.normalize(value, "win32")
+
     def test_custom_native_keys(self):
         self.assertEqual(hotkeys.windows("Shift+Ctrl+Alt+Win+F24"), (135, 0x400f))
         self.assertEqual(hotkeys.windows("Ctrl+;"), (186, 0x4002))

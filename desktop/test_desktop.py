@@ -127,6 +127,27 @@ class SpeechTests(unittest.TestCase):
             service.resume.assert_called_once_with(True)
 
 
+class RightAltTests(unittest.TestCase):
+    def test_only_standalone_right_alt_and_one_press_per_hold(self):
+        pressed, released, api = Mock(), Mock(), Mock()
+        hook = app.native.RightAlt(pressed, released)
+        api.GetAsyncKeyState.return_value = 0
+        for key in (0xA4, 0x12, 0x41):
+            self.assertFalse(hook.consume(key, False, api))
+            self.assertFalse(hook.consume(key, True, api))
+        api.GetAsyncKeyState.side_effect = lambda k: 0x8000 if k == 17 else 0
+        self.assertFalse(hook.consume(0xA5, False, api))
+        self.assertFalse(hook.consume(0xA5, True, api))
+        pressed.emit.assert_not_called()
+        api.GetAsyncKeyState.side_effect = None
+        self.assertTrue(hook.consume(0xA5, False, api))
+        self.assertTrue(hook.consume(0xA5, False, api))
+        self.assertTrue(hook.consume(0xA5, True, api))
+        self.assertFalse(hook.consume(0xA5, True, api))
+        pressed.emit.assert_called_once()
+        released.emit.assert_called_once()
+
+
 class WindowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -191,6 +212,44 @@ class WindowTests(unittest.TestCase):
         w.key.setCurrentText("Ctrl+Ctrl+X")
         w.change_key()
         self.assertEqual(self.native.bind.call_count, calls)
+
+    def test_right_alt_capture_and_hold_only(self):
+        from PySide6.QtGui import QKeyEvent
+        from PySide6.QtCore import Qt, QEvent
+        w = self.window
+        with patch.object(app.sys, "platform", "win32"):
+            w.capture_key.click()
+            for scan in (0x38, 0x138):
+                for phase in (QEvent.KeyPress, QEvent.KeyRelease):
+                    w.capture_key.event(QKeyEvent(phase, Qt.Key_Alt, Qt.NoModifier, scan, 18, 0))
+                self.assertEqual(w.capture_key.isChecked(), scan == 0x38)
+            self.assertEqual(w.key.currentText(), "Right Alt")
+            w.apply_key.click()
+            self.assertEqual(w.active_key, "Right Alt")
+        w.settings.setValue("holdOnly", True)
+        self.native.target.return_value = None
+        with patch.object(speech, "Recording") as mic:
+            mic.return_value.stop.return_value = False
+            w.press()
+            self.assertTrue(w.recording)
+            w.release()
+            self.assertIsNone(w.recording)
+            mic.return_value.stop.assert_called_once_with(False)
+
+    def test_editor_tools_and_page_links(self):
+        w = self.window
+        self.assertFalse(w.tools.isEnabled())
+        w.draft.setPlainText("Two words")
+        self.assertEqual(w.count.text(), "2 words")
+        w.clear.click()
+        self.assertFalse(w.draft.toPlainText())
+        w.undo.click()
+        self.assertEqual(w.draft.toPlainText(), "Two words")
+        for button, name in ((w.shortcut_badge, "Shortcuts"), (w.provider_badge, "Processing"),
+                             (w.settings_button, "Dictation")):
+            button.click()
+            self.assertEqual(w.options.nav.currentItem().text(), name)
+            w.options.hide()
 
     def test_typing_key_requires_confirmation(self):
         w = self.window

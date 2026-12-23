@@ -5,7 +5,7 @@ from threading import Thread
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QCompleter, QDialog, QHBoxLayout, QLabel,
                                QLineEdit, QPlainTextEdit, QProgressBar, QPushButton,
-                               QTabWidget, QVBoxLayout, QWidget)
+                               QListWidget, QStackedWidget, QVBoxLayout, QWidget)
 
 import engine
 import websites
@@ -40,18 +40,29 @@ class Options(QDialog):
         self.owner = owner
         self.store = owner.settings
         self.setWindowTitle("Cadence settings")
-        self.resize(615, 656)
+        self.resize(760, 620)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
-        self.tabs = QTabWidget()
-        layout.addWidget(self.tabs)
+        self.nav = QListWidget()
+        self.nav.setFixedWidth(148)
+        self.tabs = QStackedWidget()
+        layout.addLayout(combine(self.nav, self.tabs), 1)
         self.downloading = False
         self.notice = note("")
         layout.addWidget(self.notice)
         self.general()
         self.writing_page()
+        self.processing_page()
         self.overlay_page()
+        self.shortcuts_page()
+        self.vocabulary_page()
         self.model_page()
+        updates = self.page("Updates")
+        updates.addLayout(owner.update_row)
+        updates.addWidget(note("Cadence checks for signed updates on launch and every 30 minutes. Save your draft before restarting."))
+        updates.addStretch()
+        self.nav.currentRowChanged.connect(self.tabs.setCurrentIndex)
+        self.nav.setCurrentRow(0)
         self.tabs.currentChanged.connect(lambda _: owner.end_test())
         self.progress.connect(self.notice.setText)
         self.completed.connect(self.done_download)
@@ -62,8 +73,42 @@ class Options(QDialog):
         layout = QVBoxLayout(widget)
         layout.setContentsMargins(16, 18, 16, 18)
         layout.setSpacing(12)
-        self.tabs.addTab(widget, name)
+        self.nav.addItem(name)
+        self.tabs.addWidget(widget)
+        layout.addWidget(QLabel(name, objectName="title"))
         return layout
+
+    def select(self, name):
+        items = self.nav.findItems(name, Qt.MatchExactly)
+        if items:
+            self.nav.setCurrentItem(items[0])
+
+    def processing_page(self):
+        page = self.page("Processing")
+        page.addWidget(note("Choose how Cadence transcribes your voice. On device keeps audio on this computer."))
+        for item in (self.owner.provider, self.owner.cloud, self.owner.api, self.owner.agy):
+            page.addWidget(item)
+        page.addStretch()
+
+    def shortcuts_page(self):
+        page = self.page("Shortcuts")
+        page.addWidget(note("Choose a preset, type a shortcut or record the keys. Click Apply to save it on this computer."))
+        page.addLayout(self.owner.shortcut_row)
+        page.addWidget(self.owner.hint)
+        hold = self.check("holdOnly", "Hold to talk only", False)
+        hold.toggled.connect(self.owner.shortcut_hint)
+        page.addWidget(hold)
+        if sys.platform == "win32":
+            page.addWidget(note("Right Alt is dedicated to dictation when selected. Use Left Alt for menus and shortcuts. If your keyboard uses AltGr, choose another key."))
+        modifier = "Command" if sys.platform == "darwin" else "Win"
+        page.addWidget(self.check("quick", f"Copy-only shortcut  ·  Ctrl + {modifier} + Space", False))
+        page.addWidget(QLabel("In the editor", objectName="status"))
+        key = "Cmd" if sys.platform == "darwin" else "Ctrl"
+        for chord, action in (("Space", "Start or finish"), ("E", "Voice edit"),
+                              ("Shift + C", "Copy draft"), (",", "Settings")):
+            page.addLayout(combine(QLabel(action), note(f"{key} + {chord}")))
+        page.addLayout(combine(QLabel("Cancel recording"), note("Esc")))
+        page.addStretch()
 
     def check(self, key, title, default=True):
         box = QCheckBox(title)
@@ -86,27 +131,30 @@ class Options(QDialog):
         page.addWidget(self.check("auto", "Detect spoken language", False))
         page.addWidget(note("Language detection uses the larger model from Models. Leave it off for faster English dictation."))
         if sys.platform in ("darwin", "win32"):
-            self.login = QCheckBox("Open Cadence when I sign in")
+            self.login = QCheckBox("Start Cadence in the tray at sign-in" if sys.platform == "win32"
+                                   else "Open Cadence when I sign in")
             self.change_login()
             self.login.clicked.connect(self.change_login)
             page.addWidget(self.login)
         page.addWidget(self.check("pause", "Pause supported media while recording"))
+        page.addWidget(self.owner.paste)
         page.addWidget(self.check("restore", "Restore previous plain text after pasting"))
         page.addWidget(self.check("selection", "Edit selected text by voice in supported apps"))
-        modifier = "Command" if sys.platform == "darwin" else "Win"
-        page.addWidget(self.check("quick", f"Copy-only shortcut  ·  Ctrl + {modifier} + Space", False))
-        page.addWidget(QLabel("Vocabulary", objectName="status"))
-        self.words = QPlainTextEdit()
-        self.words.setPlaceholderText("Names and preferred spellings, one per line")
-        self.words.setPlainText(self.store.value("words", ""))
-        self.words.textChanged.connect(lambda: self.store.setValue("words", self.words.toPlainText()[:800]))
-        page.addWidget(self.words, 1)
+        page.addStretch()
         mic = QPushButton("Test mic")
         self.meter = QProgressBar()
         self.meter.setRange(0, 100)
         self.meter.setTextVisible(False)
         mic.clicked.connect(lambda: self.owner.test_mic(mic))
         page.addLayout(combine(mic, self.meter))
+
+    def vocabulary_page(self):
+        page = self.page("Vocabulary")
+        page.addWidget(note("Add names and preferred spellings, one per line. Cadence uses the first 800 characters."))
+        self.words = QPlainTextEdit()
+        self.words.setPlainText(self.store.value("words", ""))
+        self.words.textChanged.connect(lambda: self.store.setValue("words", self.words.toPlainText()[:800]))
+        page.addWidget(self.words, 1)
 
     def writing_page(self):
         page = self.page("Writing styles")
@@ -258,7 +306,7 @@ class Options(QDialog):
             page.addWidget(self.check(name, title))
         if sys.platform == "win32":
             page.addWidget(self.check("large_previews", "Local multilingual captions (can slow transcription)", False))
-        page.addWidget(note("Hold your shortcut to talk. Tap it for hands-free recording, then use the tone icon beside the timer."))
+        page.addWidget(note("Use the tone icon beside the timer to change the writing style during a recording."))
         page.addStretch()
 
     def model_page(self):

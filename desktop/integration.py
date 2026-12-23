@@ -111,6 +111,16 @@ def applications():
         yield from ("chrome.exe", "notepad.exe", "msedge.exe", "winword.exe", "outlook.exe")
 
 
+def tray_launch():
+    if sys.platform != "win32":
+        return False
+    # Preview 2's native launcher supplies its own argv to Python.
+    import ctypes
+    command_line = ctypes.WinDLL("kernel32").GetCommandLineW
+    command_line.restype = ctypes.c_wchar_p
+    return command_line().rstrip().endswith(" --tray")
+
+
 def login_item(enable=None):
     """Read or change only Cadence's own per-user startup entry."""
     from pathlib import Path
@@ -127,10 +137,10 @@ def login_item(enable=None):
                                 0, access) as key:
                 name = "CadenceDictation"
                 if enable:
-                    winreg.SetValueEx(key, name, 0, winreg.REG_SZ, f'"{exe}"')
+                    winreg.SetValueEx(key, name, 0, winreg.REG_SZ, f'"{exe}" --tray')
                 elif enable is False:
                     winreg.DeleteValue(key, name)
-                return winreg.QueryValueEx(key, name)[0] == f'"{exe}"'
+                return winreg.QueryValueEx(key, name)[0] in (f'"{exe}"', f'"{exe}" --tray')
         except FileNotFoundError:
             return False
     if sys.platform == "darwin":

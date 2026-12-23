@@ -18,10 +18,13 @@ def launch():
     with tempfile.TemporaryDirectory() as temp:
         if packet.is_file():
             try:
-                _, files = updates.verify(packet.read_bytes())
-                updates.unpack(updates.desktop_files(files), Path(temp))
-                sys.path.insert(0, temp)
-                from desktop import app
+                info, files = updates.verify(packet.read_bytes())
+                # A refreshed installation may already include this release.
+                baseline = ROOT / "factory-sequence"
+                if not baseline.exists() or info["sequence"] > int(baseline.read_text()):
+                    updates.unpack(updates.desktop_files(files), Path(temp))
+                    sys.path.insert(0, temp)
+                    from desktop import app
             except Exception:
                 if temp in sys.path:
                     sys.path.remove(temp)

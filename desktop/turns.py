@@ -167,7 +167,8 @@ class Turns:
             return
         self.started = time.monotonic()
         self.lock(False)
-        self.button.setText("Stop")
+        self.button.setText("Finish")
+        self.button.setChecked(True)
         self.cancel.show()
         self.status.setText("Listening…")
         self.overlay.begin()
@@ -221,6 +222,8 @@ class Turns:
         rec = self.recording
         elapsed = time.monotonic() - self.started
         level = rec.drain()
+        self.meter.sample(level)
+        self.clock.setText(f"{int(elapsed)//60:02}:{int(elapsed)%60:02}")
         if self.pref("preview"):
             if rec.live:
                 self.caption = rec.live.preview or ""
@@ -249,7 +252,10 @@ class Turns:
         if self.native:
             self.native.ancillary("escape", None)
         self.cancel.hide()
-        self.button.setText("Record")
+        self.button.setText("Start dictation")
+        self.button.setChecked(False)
+        self.clock.setText("00:00")
+        self.meter.sample()
         try:
             useful = rec.stop(cancel)
         finally:
@@ -360,8 +366,9 @@ class Turns:
         self.busy = busy
         self.button.setEnabled(not busy)
         for control in (self.paste, self.provider, self.cloud, self.capture_key, self.key,
-                        self.apply_key, self.tools, self.settings_button, self.api):
+                        self.apply_key, self.shortcut_badge, self.provider_badge, self.settings_button, self.api):
             control.setEnabled(not busy and not self.recording)
+        self.refresh_tools()
         self.options.setEnabled(not busy and not self.recording)
         self.draft.setReadOnly(bool(busy or self.recording))
         self.start_action.setEnabled(not busy and not self.recording)
