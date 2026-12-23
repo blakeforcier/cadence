@@ -38,8 +38,15 @@
                 glow.toneIcon.gicon?.get_file?.().get_basename() === 'tone-as-spoken.svg' &&
                 glow.icon.gicon?.get_file?.().get_basename() === 'gemini-live.svg' &&
                 glow.icon.opacity === 255 && glow.icon.accessible_name === 'Gemini Live' &&
-                /^\d+:\d{2}$/.test(glow.caption.text))
+                /^\d+:\d{2}$/.test(glow.caption.text)) {
                 console.log('Cadence streaming preview verified');
+                const sample = 'Bonjour 🌏 世界 '.repeat(160) + 'Final words.';
+                glow.showPreview(sample);
+                if (glow.preview.text.length < sample.length && sample.endsWith(glow.preview.text) &&
+                    glow.preview.text.endsWith('Final words.'))
+                    console.log('Cadence long caption verified');
+                glow.showPreview(msg.text);
+            }
             if (GLib.getenv('CADENCE_TEST_ANTIGRAVITY') && msg.kind === 'level' &&
                 this._active === msg.id && msg.id === 2 && !this._marked) {
                 this._marked = true;

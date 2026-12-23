@@ -32,10 +32,12 @@ class Window(Gtk.ApplicationWindow):
         self.settings = preferences.load()
         self.build_header()
         try:
+            # A fresh profile has no directory for Gio to watch until the first save.
+            preferences.CONFIG.parent.mkdir(parents=True, exist_ok=True)
             config = Gio.File.new_for_path(str(preferences.CONFIG))
             self.monitor = config.monitor_file(Gio.FileMonitorFlags.NONE, None)
             self.monitor.connect("changed", self.sync_rules)
-        except GLib.Error:
+        except (GLib.Error, OSError):
             self.monitor = None
         self.state = label("Ready to dictate", "state", xalign=0, hexpand=True)
         self.timer = label("00:00", "timer")

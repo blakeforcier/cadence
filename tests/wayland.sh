@@ -153,6 +153,7 @@ if [[ -n ${CADENCE_TEST_SITES:-} ]]; then
 fi
 if [[ -n ${CADENCE_TEST_LIVE:-} ]]; then
     grep 'Cadence streaming preview verified' "$tmp/log"
+    grep 'Cadence long caption verified' "$tmp/log"
     grep 'Cadence voice glow verified on all four edges' "$tmp/log"
 fi
 if [[ -n ${CADENCE_TEST_TONE:-} ]]; then

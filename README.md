@@ -40,7 +40,7 @@ These clips show Cadence running on Ubuntu with synthetic speech and local proce
 
 ### Switch tone while you talk
 
-Click the icon next to the timer and pick **Personal**. Open it again to choose an **Emoji level**. The heart shows which tone is active. Turn on [Remember styles from the pill](#writing-styles) to keep your choice for that app or Chrome website.
+Click the tone icon next to the timer and pick **Personal**. Choose an **Emoji level**, then click **Done** to keep recording. The heart shows which tone is active. Turn on [Remember across apps](#writing-styles) to use both choices next time.
 
 <p align="center">
   <picture>
@@ -72,7 +72,7 @@ Give Gmail a professional tone and keep Messages casual. Choose the color of the
 ## Dictate at the cursor
 
 1. Put the cursor in a text field. Hold **F10**, speak, then release. For hands-free recording, tap **F10** once to start and again to finish.
-2. A thin green line marks the active display while recording. The edges and the timer pill brighten gently as you speak and fade during pauses. The animation follows microphone volume without changing the recorded audio. Click ✓ to finish or × to cancel. The timer changes to “Writing…” during processing. Red signals an error. **Esc** cancels while recording. Clips shorter than half a second are discarded.
+2. The pill shows the destination app icon when available, the speech provider, tone and timer. A thin green line marks the active display while recording. The edges and the timer pill brighten gently as you speak and fade during pauses. The animation follows microphone volume without changing the recorded audio. Click ✓ to finish or × to cancel. The timer changes to “Writing…” during processing. Red signals an error. **Esc** cancels while recording. Clips shorter than half a second are discarded.
 3. Stay in the original window for automatic insertion. Review what was inserted and send it yourself. You can start another recording while the previous one is processing. Cadence processes recordings in order.
 4. If you switch windows, a review card offers **Insert**, **Copy**, or **Discard**. Insert refocuses the original window. Multiline text and incomplete cleanup also go to review.
 
@@ -90,7 +90,8 @@ Click the gear in Cadence or press **Ctrl+,**. Changes save automatically. Press
 - **Pause media while recording** is on by default under **Settings → Dictation**. Cadence pauses playing music or videos through Ubuntu’s MPRIS media controls. When recording ends or is canceled, it resumes only players it paused that still report the same paused track. The mic test leaves playback alone. Sites and apps without media controls may keep playing.
 - **Writing styles** sets the tone, emoji level and personal instructions for new dictation. Choose a default or customize an app or website.
 - **Processing** selects Gemini Live, on-device models, Antigravity or the Gemini API. The provider badge in the editor opens this page directly.
-- **Overlay** previews the recording pill. Choose one of six accent colors and control the live transcript. Turn off **Voice shimmer** for a steady border and pill, or turn off **Screen border** to keep just the pill. These choices apply to subsequent desktop recordings.
+- **Overlay** previews the recording pill. Choose one of six accent colors and let the live transcript grow to 2, 4, 6 or 10 lines. Turn off **Voice shimmer** for a steady border and pill, or turn off **Screen border** to keep just the pill. These choices apply to subsequent desktop recordings.
+- **Shortcuts → Recording mode** defaults to **Tap or hold**. Choose **Tap to start and stop** for hands-free recording regardless of press duration, or **Hold to talk only** to finish on every release.
 - **Shortcuts** lets you choose a preset, turn off the shortcut, or set your own. Click **Record keys**, press your combination, then click **Apply**. You can also type a shortcut such as `Ctrl+Alt+Shift+K`, `Super+PageDown` or `F13`. Press Esc to cancel capture. Cadence asks the active GNOME extension to check availability before switching. App-specific shortcuts may still be overridden. A bare typing key requires a second confirmation.
 - **Vocabulary** guides cleanup. Type a name or term and press **Enter**, or paste several separated by commas. Click a saved term to remove it. Check spelling before sending.
 
@@ -100,7 +101,9 @@ Open **Settings → Writing styles**. Use **Default style** for all apps, or cho
 
 **Change tone while talking.** Tap F10 to record hands-free, then click the icon with the small arrow beside the timer. The checkmark shows the active tone. Choose a tone or an emoji level to apply it to the entire recording. Recording and live captions continue while the menu is open. Press **Esc** to close the menu, then **Esc** again to cancel recording. By default, the choice lasts for this recording only. Changing a tone keeps your emoji level and personal instructions.
 
-**Remember styles from the pill** is off by default. Turn it on in **Settings → Writing styles** to save a tone or emoji level as soon as you pick it, even if you cancel that recording. The menu tells you whether it will save for the app or the exact Chrome website where you started recording. If Cadence can’t identify the app or Chrome site, the choice lasts for one recording. Turning the switch off stops new saves. To edit or remove a saved rule, select it in **Writing styles**.
+Turn on **Remember across apps** in the pill to use the current tone and emoji level for future dictations on this computer. The pair saves immediately, even if you cancel. Personal instructions still come from the destination. Turn the switch off to restore your usual rules on the next recording.
+
+In **Settings → Writing styles**, select a saved style and enable **Remember tone and emojis across apps** to start with that pair. Alternatively, choose **Remember separately for each app or website** to save changes from the pill to the original app or exact Chrome website. If Cadence can’t identify the destination, those changes apply to one recording. Only one memory option can be on at a time. Turning both off stops new saves and keeps your existing app and website rules.
 
 Chrome may briefly show an ellipsis while Cadence checks the website rule. Tone selection is available for new dictation with **Clean up dictation** on. Explicit voice edits still show **Edit**. Click the tone icon in **Settings → Overlay** to open **Writing styles** and change a saved preference.
 
@@ -110,7 +113,7 @@ Chrome may briefly show an ellipsis while Cadence checks the website rule. Tone 
 
 **Chrome websites** · Choose **Add site** and select **Gmail** (`mail.google.com`) or **Google Messages** (`messages.google.com`), or paste another website address. Each website starts with a copy of the Chrome style or the default. Change its tone, emojis and personal instructions independently. Matching uses the exact hostname across accounts and tabs. A different subdomain needs its own rule. Removing a website rule restores the browser style.
 
-When you have website rules or **Remember styles from the pill** is on, Cadence checks Chrome’s active web document locally through Ubuntu’s AT-SPI accessibility interface when you start new dictation and checks the hostname again before returning the result. No browser extension is needed. Only the hostname is used for matching. Paths, queries and page contents are excluded from the rules. If the site cannot be identified, the browser style applies, then the default. If an identified site changes or becomes unavailable while processing, Cadence shows the result for review. Keep the cursor in the same field until insertion.
+When you have website rules or **Remember separately for each app or website** is on, Cadence checks Chrome’s active web document locally through Ubuntu’s AT-SPI accessibility interface when you start new dictation and checks the hostname again before returning the result. No browser extension is needed. Only the hostname is used for matching. Paths, queries and page contents are excluded from the rules. If the site cannot be identified, the browser style applies, then the default. If an identified site changes or becomes unavailable while processing, Cadence shows the result for review. Keep the cursor in the same field until insertion.
 
 F10 uses the app GNOME identifies when recording starts. Unrecognized windows and the clipboard shortcut use the default. The editor uses the Cadence app rule when configured. Styles require **Dictation → Clean up dictation** and apply to the final message. Live captions, explicit voice edits and the original transcript remain independent.
 
@@ -118,7 +121,7 @@ Style preferences are saved locally. Cadence applies them with the on-device edi
 
 ## Preview, undo and edit with F10
 
-**Live preview** shows a short, provisional transcript above the timer. Gemini Live displays Google’s interim captions. In other modes Whisper runs locally on the most recent ten seconds, starting after about 1.5 seconds of speech and refreshing about every two seconds when the computer is ready. The final result can differ. It is on by default. Turn it off in **Settings → Overlay → Live transcript** to save processing power or keep words off screen until you finish.
+**Live preview** grows upward above the timer, then follows your latest words. The line limit only affects the preview. Gemini Live displays Google’s interim captions. In other modes Whisper runs locally on the most recent ten seconds, starting after about 1.5 seconds of speech and refreshing about every two seconds when the computer is ready. The final result can differ. It is on by default. Turn it off in **Settings → Overlay → Live transcript** to save processing power or keep words off screen until you finish.
 
 **After insertion**, the toolbar stays available for 15 seconds. Choose **Undo** to remove the insertion or restore an edited selection. **Redo** reapplies it. After undoing new dictation, click the microphone to try again. **Full transcript** and **Cleaned text** switch between versions when cleanup changed the wording of new dictation. The microphone on a completed result starts a voice edit. Click × to dismiss the toolbar.
 

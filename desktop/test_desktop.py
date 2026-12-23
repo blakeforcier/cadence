@@ -299,6 +299,25 @@ class WindowTests(unittest.TestCase):
         self.assertTrue(o.stop.isHidden())
         self.assertEqual(o.label.text(), "Writing…")
 
+    def test_mac_destination_icon_and_missing_app(self):
+        from PySide6.QtGui import QImage
+        w = self.window
+        w.destination = (400, 101)
+        w.turn_data = dict(provider="live")
+        o = w.overlay
+        self.addCleanup(o.hide)
+        icon = QImage(32, 32, QImage.Format_ARGB32)
+        icon.fill(0xff66aa88)
+        with patch("sys.platform", "darwin"), patch.object(integration, "bridge", Mock()) as bridge:
+            bridge.window_icon.side_effect = [icon, None]
+            o.begin()
+            bridge.window_icon.assert_called_once_with(w.destination)
+            self.assertFalse(o.destination.isHidden())
+            self.assertFalse(o.destination.pixmap().isNull())
+            o.begin()
+            self.assertTrue(o.destination.isHidden())
+            self.assertEqual(o.provider.accessibleName(), "Gemini Live")
+
     def test_pill_icons_and_menu(self):
         w = self.window
         o = w.overlay

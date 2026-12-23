@@ -270,6 +270,32 @@ class DesktopTest(unittest.TestCase):
         self.assertEqual(page.app_id, "")
         w.settings_window.close()
 
+    def test_cross_app_memory(self):
+        w = self.win
+        w.show_settings("styles")
+        dialog = w.settings_window
+        page = dialog.styles
+        across = dialog.switches["carried_style"]
+        separate = dialog.switches["remember_tones"]
+        separate.set_active(True)
+        page.add_app("sample.desktop")
+        page.tone.set_selected(4)
+        page.emojis.set_selected(3)
+        page.note.set_text("Keep it friendly.")
+        across.set_active(True)
+        self.assertFalse(separate.get_active())
+        self.assertEqual(preferences.load()["carried_style"], {"tone": "Personal", "emojis": "Moderate"})
+        self.assertTrue(preferences.carry({"tone": "Formal", "emojis": "None"}))
+        wait_for(lambda: dialog.demo_tone.get_tooltip_text() == "Formal", timeout=3)
+        separate.set_active(True)
+        self.assertFalse(across.get_active())
+        self.assertIsNone(preferences.load()["carried_style"])
+        self.assertEqual(preferences.load()["app_styles"]["sample.desktop"],
+                         {"tone": "Personal", "emojis": "Moderate", "note": "Keep it friendly."})
+        separate.set_active(False)
+        page.remove.emit("clicked")
+        dialog.close()
+
     def test_remember_tones(self):
         w = self.win
         w.show_settings("styles")
