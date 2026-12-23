@@ -127,6 +127,35 @@ class SpeechTests(unittest.TestCase):
             service.resume.assert_called_once_with(True)
 
 
+class MacLoginTests(unittest.TestCase):
+    def test_login_launch_only(self):
+        import plistlib
+        from pathlib import Path
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        bundle = home / "Cadence.app"
+        executable = bundle / "Contents/MacOS/Cadence"
+        executable.parent.mkdir(parents=True)
+        executable.touch()
+        foundation = Mock()
+        args = foundation.NSProcessInfo.processInfo.return_value.arguments
+        with patch("sys.platform", "darwin"), patch("pathlib.Path.home", return_value=home), \
+                patch("updates.ROOT", bundle / "Contents/Resources/app"), \
+                patch.dict("sys.modules", Foundation=foundation):
+            self.assertFalse(integration.login_item())
+            self.assertTrue(integration.login_item(True))
+            path = next((home / "Library/LaunchAgents").glob("*.plist"))
+            item = plistlib.loads(path.read_bytes())
+            self.assertEqual(item["ProgramArguments"], ["/usr/bin/open", "-g", str(bundle), "--args", "--tray"])
+            args.return_value = [str(executable), "--tray"]
+            self.assertTrue(integration.tray_launch())
+            args.return_value = [str(executable)]
+            self.assertFalse(integration.tray_launch())
+            item["ProgramArguments"] = item["ProgramArguments"][:-2]
+            path.write_bytes(plistlib.dumps(item))
+            self.assertTrue(integration.login_item())
+            self.assertFalse(integration.login_item(False))
+
+
 class RightAltTests(unittest.TestCase):
     def test_only_standalone_right_alt_and_one_press_per_hold(self):
         pressed, released, api = Mock(), Mock(), Mock()

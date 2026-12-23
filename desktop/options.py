@@ -139,7 +139,7 @@ class Options(QDialog):
         page.addWidget(note("Language detection uses the larger model from Models. Leave it off for faster English dictation."))
         if sys.platform in ("darwin", "win32"):
             self.login = QCheckBox("Start Cadence in the tray at sign-in" if sys.platform == "win32"
-                                   else "Open Cadence when I sign in")
+                                   else "Start Cadence in the menu bar at sign-in")
             self.change_login()
             self.login.clicked.connect(self.change_login)
             page.addWidget(self.login)

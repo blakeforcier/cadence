@@ -112,6 +112,11 @@ def applications():
 
 
 def tray_launch():
+    if sys.platform == "darwin":
+        # The embedded launcher passes its own arguments to Python. Cocoa
+        # still sees the original process arguments supplied by open --args.
+        from Foundation import NSProcessInfo
+        return "--tray" in NSProcessInfo.processInfo().arguments()
     if sys.platform != "win32":
         return False
     # Preview 2's native launcher supplies its own argv to Python.
@@ -149,11 +154,14 @@ def login_item(enable=None):
             return False
         label = "io.github.blakeforcier.cadence.login"
         path = Path.home() / "Library/LaunchAgents" / (label + ".plist")
-        data = plistlib.dumps(dict(Label=label, ProgramArguments=["/usr/bin/open", "-g", str(bundle)],
-                                   RunAtLoad=True))
+        args = ["/usr/bin/open", "-g", str(bundle)]
+        def item(arguments):
+            return plistlib.dumps(dict(Label=label, ProgramArguments=arguments, RunAtLoad=True))
+        data = item(args + ["--args", "--tray"])
         if enable:
             updates.atomic(path, data)
         elif enable is False:
             path.unlink(missing_ok=True)
-        return path.is_file() and path.read_bytes() == data
+        # Keep previous sign-in choices intact until explicitly changed.
+        return path.is_file() and path.read_bytes() in (data, item(args))
     return False
