@@ -39,7 +39,7 @@ def load(*, strict=False):
     saved["site_styles"] = {host: writing.normalize(value) for key, value in sites.items()
                             if (host := websites.hostname(key)) and isinstance(value, dict)
                             } if isinstance(sites, dict) else {}
-    return {"clean": True, "preview": True, "auto": False, "words": "",
+    return {"clean": True, "preview": True, "auto": False, "words": "", "pause_media": True,
             "border": True, "shimmer": True, **saved, "provider": provider}
 
 
@@ -82,13 +82,14 @@ def update(previous, **changes):
         return latest
 
 
-def remember_tone(app_id, host, tone):
-    """Save only a tone, inheriting the other fields for a newly created rule."""
+def remember_choice(app_id, host, field, value):
+    """Update only the selected field, inheriting the rest for a new rule."""
     with locked_settings() as latest:
         if not latest["remember_tones"] or not latest["clean"]:
             return False
         rules = latest["site_styles" if host else "app_styles"]
         style = writing.resolve(latest, app_id, host)
-        rules[host or app_id] = dict(style, tone=tone)
+        style[field] = value
+        rules[host or app_id] = style
         save(latest)
         return True

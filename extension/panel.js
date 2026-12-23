@@ -43,7 +43,7 @@ export class CadencePanel {
         menu.connect('open-state-changed', (_, open) => {
             if (open) {
                 const [key] = settings.get_strv(hotkey);
-                this.shortcut = key || '';
+                this.shortcut = (key || '').replaceAll('<Control>', 'Ctrl+').replace(/<([^>]+)>/g, '$1+').replace(/\+([a-z])$/, part => part.toUpperCase());
                 this.updateStatus();
             }
         });

@@ -34,7 +34,7 @@ DESKTOP
 cp -r extension/{extension.js,metadata.json,schemas} "$ext/"
 cp -r extension "$app/"
 glib-compile-schemas --strict "$ext/schemas"
-cp audio.py websites.py writing.py preferences.py engine.py gemini.py gemini_live.py antigravity_acp.py "$app/"
+cp audio.py media.py websites.py writing.py preferences.py engine.py gemini.py gemini_live.py antigravity_acp.py "$app/"
 ln -s "$root/.runtime" "$app/.runtime"
 # Replace the microphone entry point only in the private test copy.
 cp worker.py "$app/worker.py"
@@ -67,7 +67,8 @@ if os.getenv("CADENCE_TEST_LIVE") or os.getenv("CADENCE_TEST_TONE"):
     if os.getenv("CADENCE_TEST_TONE"):
         def rewrite(text, words, style_guide):
             assert writing.TONES["Personal"] in style_guide
-            return "Wikipedia Personal 🥳"
+            assert "Emoji level: Moderate" in style_guide
+            return "Wikipedia Personal thanks"
         engine.revise = rewrite
 elif os.getenv("CADENCE_TEST_SITES"):
     preferences.save({"remember_tones": True})
@@ -152,11 +153,13 @@ if [[ -n ${CADENCE_TEST_SITES:-} ]]; then
 fi
 if [[ -n ${CADENCE_TEST_LIVE:-} ]]; then
     grep 'Cadence streaming preview verified' "$tmp/log"
+    grep 'Cadence voice glow verified on all four edges' "$tmp/log"
 fi
 if [[ -n ${CADENCE_TEST_TONE:-} ]]; then
     grep "Cadence first tone click verified" "$tmp/log"
     grep "Cadence dismissed tone menu" "$tmp/log"
     grep "Cadence tone choices verified" "$tmp/log"
     grep "Cadence live tone change verified" "$tmp/log"
-    grep -Fx "Wayland test passed Wikipedia Personal" "$tmp/log"
+    grep "Cadence emoji level verified" "$tmp/log"
+    grep -Fx "Wayland test passed Wikipedia Personal thanks 🙏" "$tmp/log"
 fi

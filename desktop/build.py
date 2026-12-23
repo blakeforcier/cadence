@@ -81,7 +81,9 @@ def build(name, folder):
         "-r", HERE / "requirements.txt")
     # uv generates host-only command wrappers with absolute build paths.
     shutil.rmtree(base / lib / "site-packages/bin", ignore_errors=True)
-    shutil.copy2(ROOT / "gemini_live.py", app)
+    for module in ("gemini_live.py", "hotkeys.py", "updates.py"):
+        shutil.copy2(ROOT / module, app)
+    shutil.copy2(HERE / "boot.py", app)
     shutil.copy2(ROOT / "cadence.svg", app)
     for item in ("app.py", "native.py", "speech.py", "Whisper-LICENSE.txt"):
         shutil.copy2(HERE / item, code)
@@ -99,12 +101,12 @@ def build(name, folder):
         run(*cc, arch + "-macos", "-o", base / "MacOS/Cadence")
         info = dict(CFBundleName="Cadence", CFBundleExecutable="Cadence",
                     CFBundleIdentifier="io.github.blakeforcier.cadence",
-                    CFBundleShortVersionString="0.2.0", CFBundleVersion="1",
+                    CFBundleShortVersionString="0.2.0", CFBundleVersion="2",
                     CFBundleIconFile="Cadence.icns", CFBundlePackageType="APPL",
                     LSMinimumSystemVersion="14.0", NSHighResolutionCapable=True,
                     NSMicrophoneUsageDescription="Cadence uses the microphone when you start dictation.")
         (base / "Info.plist").write_bytes(plistlib.dumps(info))
-    archive = folder / f"Cadence-{name}-preview.zip"
+    archive = folder / f"Cadence-{name}-preview2.zip"
     run("zip", "-q", "-1", "-r", archive, bundle.name, cwd=folder)
     archive.replace(OUT / archive.name)
 

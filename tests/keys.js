@@ -14,6 +14,21 @@
         let peak = 0;
         let maxExpansion = 0;
         let verified = false;
+        // Inspect the rendered gradients too. Correct actor opacity alone
+        // doesn't guarantee that GNOME painted all four sides.
+        const captureEdges = async name => {
+            const path = GLib.build_filenamev([GLib.get_home_dir(), name + '.png']);
+            const stream = Gio.File.new_for_path(path).create(Gio.FileCreateFlags.NONE, null);
+            try {
+                await new Shell.Screenshot().screenshot_area(0, 0, 1280, 720, stream);
+            } finally {
+                stream.close(null);
+            }
+        };
+        const checkEdges = GLib.getenv('CADENCE_TEST_LIVE');
+        if (checkEdges)
+            later(3550, () => captureEdges('idle'));
+        let captured = false;
         this._message = msg => {
             handle(msg);
             const glow = this._glow;
@@ -33,14 +48,21 @@
                 else if (glow.testVersion === 2)
                     console.log('Cadence live update verified');
             }
-            if (!glow || verified || msg.kind !== 'level' || this._active !== msg.id)
+            if (!glow || msg.kind !== 'level' || this._active !== msg.id)
+                return;
+            if (checkEdges && !captured && msg.id === 2 && glow.edgeLevel > 0.35) {
+                captured = true;
+                captureEdges('speaking');
+            }
+            if (verified)
                 return;
             const opacity = glow.sheen.opacity;
             peak = Math.max(peak, opacity);
             const expansion = glow.sheen.height * (glow.sheen.scale_y - 1);
             maxExpansion = Math.max(maxExpansion, expansion);
             if (GLib.getenv('CADENCE_TEST_GEMINI') && glow.level > 0.25 && !peak && !maxExpansion &&
-                !glow.rim.visible && glow.pill.style.includes('#73dec0') && glow.caption.text.includes('Gemini')) {
+                !glow.rim.visible && glow.edges.every(({edge}) => !edge.visible && !edge.opacity) &&
+                glow.pill.style.includes('#73dec0') && glow.caption.text.includes('Gemini')) {
                 verified = true;
                 console.log('Cadence custom overlay verified');
             }
@@ -83,6 +105,7 @@
             later(4870, () => {
                 const glow = this._glow;
                 if (glow.appearance.remember === 'app' && glow.options.size === 6 && glow.options.get('As spoken').checked &&
+                    glow.emojiOptions.get('None').checked &&
                     glow.preview.visible && glow.preview.text === 'Live sample' &&
                     glow.preview.get_transformed_position()[1] + glow.preview.height <= glow.toneMenu.get_transformed_position()[1])
                     console.log('Cadence tone choices verified');
@@ -93,6 +116,13 @@
                 if (!glow.toneMenu.visible && glow.toneIcon.gicon.get_file().get_basename() === 'tone-personal.svg' &&
                     glow.caption.text.startsWith('0:03') && !this._jobs.get(this._active).moved)
                     console.log('Cadence live tone change verified');
+                click(glow.tone);
+            });
+            later(6150, () => click(this._glow.emojiOptions.get('Moderate')));
+            later(6750, () => {
+                const glow = this._glow;
+                if (!glow.toneMenu.visible && glow.appearance.emojis === 'Moderate')
+                    console.log('Cadence emoji level verified');
                 click(glow.accept);
             });
             return;

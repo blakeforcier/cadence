@@ -248,7 +248,7 @@ class DesktopTest(unittest.TestCase):
         saved = preferences.load()
         self.assertEqual(saved["style"]["tone"], "As spoken")
         self.assertEqual(saved["app_styles"]["missing.desktop"],
-                         {"tone": "Personal", "emojis": "2", "note": "Keep it friendly."})
+                         {"tone": "Personal", "emojis": "Moderate", "note": "Keep it friendly."})
         with patch("engine.revise", return_value="Thanks! 😊👍🎉") as revise:
             page.try_button.emit("clicked")
             wait_for(lambda: not page.preview_busy)
@@ -278,12 +278,12 @@ class DesktopTest(unittest.TestCase):
         switch = dialog.switches["remember_tones"]
         self.assertFalse(switch.get_active())
         switch.set_active(True)
-        self.assertTrue(preferences.remember_tone("chat.desktop", "", "Personal"))
+        self.assertTrue(preferences.remember_choice("chat.desktop", "", "tone", "Personal"))
         wait_for(lambda: ("chat.desktop", "") in page.keys, timeout=3)
         page.scope.set_selected(page.keys.index(("chat.desktop", "")))
         self.assertEqual(page.tone.get_selected_item().get_string(), "Personal")
         switch.set_active(False)
-        self.assertFalse(preferences.remember_tone("chat.desktop", "", "Formal"))
+        self.assertFalse(preferences.remember_choice("chat.desktop", "", "tone", "Formal"))
         self.assertEqual(preferences.load()["app_styles"]["chat.desktop"]["tone"], "Personal")
         page.remove.emit("clicked")
         dialog.close()
@@ -293,6 +293,11 @@ class DesktopTest(unittest.TestCase):
         w.lookup_action("settings").activate(None)
         dialog = w.settings_window
         self.assertEqual(dialog.stack.get_visible_child_name(), "dictation")
+        pause = dialog.switches["pause_media"]
+        self.assertTrue(pause.get_active())
+        pause.set_active(False)
+        self.assertFalse(preferences.load()["pause_media"])
+        pause.set_active(True)
         self.assertIsNone(dialog.mic)
         with patch("preferences.save", side_effect=OSError) as save:
             dialog.switches["clean"].set_active(False)

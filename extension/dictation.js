@@ -286,7 +286,7 @@ export default class Dictation {
         if (this._jobs.size) {
             const current = this._jobs.get(this._active) ?? this._jobs.values().next().value;
             this._glow ??= new Glow(Main.layoutManager.focusMonitor, cancel => this._finish(cancel), current.edit,
-                tone => this._send('tone', current.id, tone));
+                (field, value) => this._send(field, current.id, value));
             this._glow.show(this._active ? 'listening' : 'working', current.provider, current.appearance);
         }
     }

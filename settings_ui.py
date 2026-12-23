@@ -14,6 +14,8 @@ import gemini
 import gemini_live
 import preferences
 import shortcuts
+import hotkeys
+import updates
 import writing
 from styles_ui import WritingStyles
 from audio import Recorder
@@ -243,6 +245,19 @@ class SettingsWindow(Gtk.Window):
         sound = button("Open Ubuntu Sound settings", self.sound_settings,
                        title="Sound settings", icon="preferences-system", css="soft")
         sound.set_valign(Gtk.Align.CENTER)
+        auto_updates = Gtk.Switch(valign=Gtk.Align.CENTER)
+        disabled = updates.CONFIG / "updates-off"
+        auto_updates.set_active(not disabled.exists())
+
+        def change_updates(switch, *_):
+            try:
+                if switch.get_active():
+                    disabled.unlink(missing_ok=True)
+                else:
+                    updates.atomic(disabled, b"off")
+            except OSError:
+                self.feedback("Could not save the update preference.", True)
+        auto_updates.connect("notify::active", change_updates)
         return box(mic, group("Speech",
                    row("Processing", "Choose where to transcribe your voice.", self.engine_link,
                        "network-server"),
@@ -250,8 +265,14 @@ class SettingsWindow(Gtk.Window):
                                    "Fix punctuation, fillers and false starts.", "tools-check-spelling"),
                    self.toggle_row("auto", "Detect language",
                                    "Recognize other languages alongside English.", "preferences-desktop-locale")),
-                   group("Audio input", row("Microphone source", "Change the input device or volume.",
-                                            sound, "audio-input-microphone")),
+                   group("Audio",
+                         self.toggle_row("pause_media", "Pause media while recording",
+                                         "Resume supported players when the microphone stops.",
+                                         "media-playback-pause"),
+                         row("Microphone source", "Change the input device or volume.",
+                             sound, "audio-input-microphone")),
+                   group("Updates", row("Automatic updates",
+                         "Check GitHub every 30 minutes for signed app updates.", auto_updates)),
                    vertical=True, space=22)
 
     def sound_settings(self):
@@ -517,8 +538,8 @@ class SettingsWindow(Gtk.Window):
             palette.append(btn)
         return box(self.demo, group("Recording indicator",
                    row("Accent color", "Used while listening.", palette),
-                   self.toggle_row("shimmer", "Voice shimmer", "Brighten the pill gently when you speak."),
-                   self.toggle_row("border", "Screen border", "Show a fine line around the active display."),
+                   self.toggle_row("shimmer", "Voice shimmer", "Gently brighten the pill and screen border as you speak."),
+                   self.toggle_row("border", "Screen border", "Light up the edges of the active display."),
                    self.toggle_row("preview", "Live transcript", "Use Gemini Live captions in Live mode and local recognition otherwise.")),
                    vertical=True, space=22)
 
@@ -549,11 +570,14 @@ class SettingsWindow(Gtk.Window):
         keys = shortcuts.desktop_keys()
         selector = label("Unavailable", "setting-detail")
         if keys:
-            choices = ["F10", "F7", "F6", "F12", "Off"]
+            names = hotkeys.choices("linux")
+            choices = [hotkeys.gnome(name) or "Off" for name in names]
             active = (keys.get_strv(shortcuts.HOTKEY) or ["Off"])[0]
             if active not in choices:
                 choices.insert(0, active)
-            selector = Gtk.DropDown.new_from_strings(choices)
+                names.insert(0, active)
+            selector = Gtk.DropDown.new_from_strings(names)
+            selector.set_enable_search(True)
             selector.set_selected(choices.index(active))
             selector.set_valign(Gtk.Align.CENTER)
             selector.set_tooltip_text("Dictation key")

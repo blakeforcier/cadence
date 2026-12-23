@@ -8,7 +8,7 @@ from build import MODEL, OUT, ROOT, TARGETS
 
 
 def verify(name):
-    archive = OUT / f"Cadence-{name}-preview.zip"
+    archive = OUT / f"Cadence-{name}-preview2.zip"
     win = name.startswith("Windows")
     root = "Cadence/" if win else "Cadence.app/Contents/"
     code = root + ("app/" if win else "Resources/app/")
@@ -24,7 +24,8 @@ def verify(name):
             assert str(Path.home()).encode() not in data, path
         for notice in (ROOT / "desktop/licenses").iterdir():
             assert z.read(code.removesuffix("app/") + "licenses/" + notice.name) == notice.read_bytes()
-        for path in ("desktop/app.py", "desktop/native.py", "desktop/speech.py",
+        assert z.read(code + "boot.py") == (ROOT / "desktop/boot.py").read_bytes()
+        for path in ("hotkeys.py", "updates.py", "desktop/app.py", "desktop/native.py", "desktop/speech.py",
                      "desktop/Whisper-LICENSE.txt", "cadence.svg", "gemini_live.py"):
             assert z.read(code + path) == (ROOT / path).read_bytes(), path
         assert sha256(z.read(code + "desktop/" + MODEL.name)).digest() == sha256(MODEL.read_bytes()).digest()
@@ -49,5 +50,5 @@ def verify(name):
 
 if __name__ == "__main__":
     checks = [verify(name) for name in TARGETS]
-    (OUT / "Cadence-preview-SHA256.txt").write_text("\n".join(checks) + "\n")
+    (OUT / "Cadence-preview2-SHA256.txt").write_text("\n".join(checks) + "\n")
     print(*checks, sep="\n")

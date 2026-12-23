@@ -5,7 +5,7 @@ import sys
 from threading import Event, Thread
 import time
 
-from PySide6.QtCore import (QLockFile, QSettings, QStandardPaths, Qt, QTimer, Signal)
+from PySide6.QtCore import (QLockFile, QProcess, QSettings, QStandardPaths, Qt, QTimer, Signal)
 from PySide6.QtGui import QColor, QCursor, QIcon, QPainter, QPen, QRegion
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QHBoxLayout, QLabel,
                                QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
@@ -16,6 +16,8 @@ if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))  # The native launchers use isolated Python (-I).
 
 import gemini_live
+import hotkeys
+import updates
 from desktop import native, speech
 
 
@@ -86,6 +88,7 @@ class Cadence(QWidget):
     released = Signal()
     finished = Signal(str, str)
     authorized = Signal(str)
+    checked = Signal(str)
 
     def __init__(self):
         super().__init__()
@@ -119,12 +122,27 @@ class Cadence(QWidget):
         top.addStretch()
         top.addWidget(QLabel("DESKTOP   /   PREVIEW", objectName="detail"))
         layout.addLayout(top)
-        shortcut = "Hold F10 to talk, or tap once to start and again to stop."
-        if not self.native or not self.native.registered:
-            shortcut = "F10 unavailable. Use Record here or free the shortcut and restart."
-        hint = QLabel(shortcut, objectName="detail")
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
+        keys = QHBoxLayout()
+        self.mods = QComboBox()
+        self.mods.addItems(["Function key", *hotkeys.combinations(sys.platform), "Off"])
+        self.key = QComboBox()
+        self.apply_key = QPushButton("Apply")
+        self.mods.currentIndexChanged.connect(self.key_options)
+        self.apply_key.clicked.connect(self.change_key)
+        keys.addWidget(QLabel("Shortcut"))
+        keys.addWidget(self.mods, 2)
+        keys.addWidget(self.key, 1)
+        keys.addWidget(self.apply_key)
+        layout.addLayout(keys)
+        self.hint = QLabel(objectName="detail")
+        self.hint.setWordWrap(True)
+        layout.addWidget(self.hint)
+        saved = self.settings.value("hotkey", "F10")
+        if saved not in hotkeys.choices(sys.platform):
+            saved = "F10"
+        self.active_key = "Off"
+        self.select_key(saved)
+        self.change_key()
         self.draft = QPlainTextEdit()
         self.draft.setPlaceholderText("Your latest dictation will appear here.")
         self.draft.setMinimumHeight(125)
@@ -141,7 +159,7 @@ class Cadence(QWidget):
         copy.clicked.connect(self.copy)
         row.addWidget(copy)
         layout.addLayout(row)
-        self.paste = QCheckBox("Paste after F10 and leave the text on the clipboard")
+        self.paste = QCheckBox("Paste after shortcut dictation and leave the text on the clipboard")
         self.paste.setChecked(self.settings.value("paste", True, type=bool))
         self.paste.toggled.connect(lambda checked: self.settings.setValue("paste", checked))
         layout.addWidget(self.paste)
@@ -189,6 +207,112 @@ class Cadence(QWidget):
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray.show()
 
+        self.update_waiting = self.relaunch = False
+        self.stop_updates = Event()
+        self.auto_updates = QCheckBox("Automatic updates")
+        self.auto_updates.setChecked(self.settings.value("updates", True, type=bool))
+        self.auto_updates.toggled.connect(self.update_preference)
+        self.check = QPushButton("Check now")
+        self.check.clicked.connect(lambda: self.check_updates(True))
+        self.checked.connect(self.update_complete)
+        controls = QHBoxLayout()
+        controls.addWidget(self.auto_updates)
+        controls.addStretch()
+        controls.addWidget(self.check)
+        layout.addLayout(controls)
+        self.schedule = QTimer(self)
+        self.schedule.timeout.connect(self.check_updates)
+
+    def start_updates(self):
+        self.schedule.start(30 * 60 * 1000)
+        QTimer.singleShot(5000, self.check_updates)
+
+    def update_preference(self, enabled):
+        self.settings.setValue("updates", enabled)
+        if not enabled:
+            self.stop_updates.set()
+
+    def check_updates(self, manual=False):
+        if not manual and not self.auto_updates.isChecked():
+            return
+        if not self.check.isEnabled() or self.update_waiting:
+            return
+        self.check.setEnabled(False)
+        self.check.setText("Checking…")
+        self.stop_updates = cancel = Event()
+        folder = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation)) / "updates"
+
+        def work():
+            try:
+                changed = updates.stage_desktop(folder, ROOT, lambda: not cancel.is_set())
+                message = "Ready to update" if changed else "Up to date"
+            except Exception:
+                message = "Check failed"
+            if not cancel.is_set():
+                self.checked.emit(message)
+            else:
+                self.checked.emit("Check now")
+        Thread(target=work, daemon=True).start()
+
+    def update_complete(self, message):
+        self.check.setEnabled(True)
+        self.check.setText(message)
+        if message == "Ready to update":
+            self.update_waiting = True
+            self.check.setText("Update on restart")
+            self.check.setEnabled(False)
+            self.apply_when_idle()
+        else:
+            QTimer.singleShot(8000, self.reset_check)
+
+    def reset_check(self):
+        if self.check.isEnabled():
+            self.check.setText("Check now")
+
+    def apply_when_idle(self):
+        # Never interrupt a turn, account authorization, or a nonempty editor.
+        if self.busy or self.recording or self.gesture.down is not None:
+            QTimer.singleShot(2000, self.apply_when_idle)
+        elif not self.draft.toPlainText() and not self.isVisible():
+            self.relaunch = True
+            self.settings.setValue("resumeHidden", True)
+            self.settings.sync()
+            QApplication.quit()
+        else:
+            QTimer.singleShot(30000, self.apply_when_idle)
+
+    def key_options(self):
+        previous = self.key.currentText()
+        self.key.clear()
+        if self.mods.currentText() == "Off":
+            self.key.hide()
+            return
+        self.key.show()
+        if self.mods.currentIndex() == 0:
+            self.key.addItems([k for k in hotkeys.FUNCTIONS if k in hotkeys.choices(sys.platform)])
+        else:
+            self.key.addItems(hotkeys.KEYS)
+        self.key.setCurrentText(previous)
+
+    def select_key(self, value):
+        mods, _, key = value.rpartition("+")
+        self.mods.setCurrentText("Off" if value == "Off" else mods or "Function key")
+        self.key_options()
+        self.key.setCurrentText(key)
+
+    def change_key(self):
+        mods = self.mods.currentText()
+        key = self.key.currentText()
+        value = "Off" if mods == "Off" else (key if not self.mods.currentIndex() else f"{mods}+{key}")
+        if value != self.active_key and (not self.native or not self.native.bind(value)):
+            self.hint.setText(f"{value} unavailable. Current shortcut: {self.active_key}. Choose another.")
+            self.select_key(self.active_key)
+            return
+        self.active_key = value
+        self.settings.setValue("hotkey", value)
+        self.hint.setText("Shortcut off. Use Record below." if value == "Off" else
+                          f"Hold {value} to talk, or tap once to start and again to stop.")
+
     def provider_changed(self):
         live = self.provider.currentIndex() == 1
         self.cloud.setVisible(live)
@@ -232,6 +356,7 @@ class Cadence(QWidget):
 
     def shutdown(self):
         self.cancel_login.set()
+        self.stop_updates.set()
         if self.recording:
             self.stop(True)
         self.tray.hide()
@@ -283,7 +408,7 @@ class Cadence(QWidget):
     def lock(self, busy):
         self.busy = busy
         self.button.setEnabled(not busy)
-        for control in (self.paste, self.provider, self.cloud):
+        for control in (self.paste, self.provider, self.cloud, self.mods, self.key, self.apply_key):
             control.setEnabled(not busy and not self.recording)
 
     def tick(self):
@@ -338,8 +463,8 @@ class Cadence(QWidget):
         self.present()
 
 
-def main():
-    app = QApplication(sys.argv)
+def main(app=None):
+    app = app or QApplication(sys.argv)
     app.setApplicationName("Cadence")
     app.setWindowIcon(QIcon(str(ROOT / "cadence.svg")))
     app.setStyle("Fusion")
@@ -352,8 +477,16 @@ def main():
         QMessageBox.information(None, "Cadence", "Cadence is already open. Use its tray or menu bar icon.")
         return
     window = Cadence()
-    window.show()
-    return app.exec()
+    if not window.settings.value("resumeHidden", False, type=bool) or not window.tray.isVisible():
+        window.show()
+    window.settings.remove("resumeHidden")
+    if sys.platform in ("win32", "darwin"):
+        window.start_updates()
+    result = app.exec()
+    lock.unlock()
+    if window.relaunch:
+        QProcess.startDetached(sys.executable, [])
+    return result
 
 
 if __name__ == "__main__":

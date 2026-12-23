@@ -1,0 +1,82 @@
+import os
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+import updates
+import hotkeys
+
+
+class ChannelTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.key = Ed25519PrivateKey.generate()
+        public = self.key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        self.enterContext(patch.object(updates, "PUBLIC", public))
+        self.build = runpy.run_path("packaging/channel.py")["build"]
+        self.packet = self.build(12, "abcdef", self.key)
+
+    def test_signed_only(self):
+        with self.assertRaises(InvalidSignature):
+            updates.verify(self.packet[:-1] + bytes([self.packet[-1] ^ 1]))
+        with patch.object(updates, "PUBLIC", bytes(32)), self.assertRaises(InvalidSignature):
+            updates.verify(self.packet)
+
+    def test_stage_and_prevent_downgrade(self):
+        other = self.root / "code"
+        info, files = updates.verify(self.packet)
+        self.assertEqual(info["sequence"], 12)
+        updates.unpack(updates.desktop_files(files), other)
+        (other / "desktop/app.py").write_text("# older")
+        with patch.object(updates, "fetch", return_value=self.packet):
+            self.assertFalse(updates.stage_desktop(self.root, other, lambda: False))
+            self.assertTrue(updates.stage_desktop(self.root, other, lambda: True))
+        with patch.object(updates, "fetch", return_value=self.build(10, "old", self.key)):
+            self.assertFalse(updates.stage_desktop(self.root, other, lambda: True))
+        self.assertEqual((self.root / "current.bin").read_bytes(), self.packet)
+
+    def test_no_restart_when_unchanged(self):
+        with patch.object(updates, "fetch", return_value=self.packet):
+            self.assertFalse(updates.stage_desktop(self.root, updates.ROOT, lambda: True))
+
+    def test_linux_install_retry(self):
+        with patch("subprocess.run", side_effect=OSError), self.assertRaises(OSError):
+            updates.install_linux(self.root, self.packet)
+        with patch("subprocess.run") as run:
+            self.assertTrue(updates.install_linux(self.root, self.packet))
+            self.assertFalse(updates.install_linux(self.root, self.packet))
+            run.assert_called_once()
+
+    @unittest.skipUnless(os.environ.get("CADENCE_TEST_LINUX_INSTALL"), "needs Ubuntu GNOME")
+    def test_linux_install_isolated(self):
+        data = self.root / "data"
+        folder = data / "cadence-dictation"
+        model = folder / ".runtime/models/whisper.bin"
+        model.parent.mkdir(parents=True)
+        model.write_text("preserve")
+        with patch.dict(os.environ, XDG_DATA_HOME=str(data), XDG_RUNTIME_DIR=str(self.root)):
+            self.assertTrue(updates.install_linux(folder, self.packet))
+        self.assertEqual(model.read_text(), "preserve")
+        self.assertTrue((data / "gnome-shell/extensions/cadence@local/current").exists())
+        self.assertTrue((folder / "hotkeys.py").exists())
+
+
+class KeyTests(unittest.TestCase):
+    def test_native_code_and_safe_choices(self):
+        self.assertEqual(hotkeys.windows("Ctrl+Shift+D"), (68, 0x4006))
+        self.assertEqual(hotkeys.mac("Ctrl+Option+D"), (2, 6144))
+        self.assertEqual(hotkeys.mac("F10"), (109, 0))
+        self.assertEqual(hotkeys.gnome("Ctrl+Shift+Space"), "<Control><Shift>space")
+        for platform, encode in (("win32", hotkeys.windows), ("darwin", hotkeys.mac),
+                                 ("linux", hotkeys.gnome)):
+            choices = hotkeys.choices(platform)
+            self.assertNotIn("D", choices)
+            self.assertNotIn("Space", choices)
+            values = [encode(v) for v in choices if v != "Off"]
+            self.assertEqual(len(set(values)), len(values))

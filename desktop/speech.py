@@ -1,5 +1,4 @@
 """Shared microphone pipeline. Audio stays in memory, even on cloud fallback."""
-from pathlib import Path
 from queue import SimpleQueue
 import time
 
@@ -8,8 +7,9 @@ import sounddevice as sd
 import soxr
 
 import gemini_live
+import updates
 
-MODEL = Path(__file__).with_name("ggml-base.en.bin")
+MODEL = updates.ROOT / "desktop/ggml-base.en.bin"
 LIMIT = 120
 HOLD = .32
 
@@ -94,5 +94,6 @@ class Transcriber:
         samples = np.frombuffer(recording.pcm, np.int16).astype(np.float32) / 32768
         if samples.size < 16000:
             samples = np.pad(samples, (0, 16000 - samples.size))
-        text = "".join(s.text for s in self.model.transcribe(samples)).strip()
+        segments = (s.text.strip() for s in self.model.transcribe(samples))
+        text = " ".join(part for part in segments if part)
         return text, status

@@ -4,7 +4,7 @@
   <p><strong>Voice dictation for Ubuntu, right where you type.</strong><br>
   Hold <kbd>F10</kbd> to talk, or tap to start and stop. Works offline after setup.</p>
   <p>
-    <a href="https://github.com/blakeforcier/cadence/releases/download/v0.1.0/cadence-setup_0.1.0_amd64.deb"><strong>Download for Ubuntu 26.04 LTS ↓</strong></a>
+    <a href="https://github.com/blakeforcier/cadence/releases/download/v0.2.0-preview.2/cadence-setup_0.2.0~preview2_amd64.deb"><strong>Download for Ubuntu 26.04 LTS ↓</strong></a>
     &nbsp; · &nbsp; <a href="#install-on-ubuntu">Install</a>
     &nbsp; · &nbsp; <a href="#see-cadence-in-action">More demos</a>
     &nbsp; · &nbsp; <a href="#limits-and-privacy">Privacy</a>
@@ -20,17 +20,17 @@
 <p align="center"><em>“Let’s meet at the coffee shop on Thursday. Actually, make that Friday at ten.”</em><br>
 Cadence keeps Friday. Choose <strong>Full transcript</strong> to see both dates.</p>
 
-**Windows and Mac** · [Download the desktop preview](https://github.com/blakeforcier/cadence/releases/tag/v0.2.0-preview.1) · [Setup and supported features](desktop/README.md). The demos show the Ubuntu version.
+**Windows and Mac** · [Download the desktop preview](https://github.com/blakeforcier/cadence/releases/tag/v0.2.0-preview.2) · [Setup and supported features](desktop/README.md). The demos show the Ubuntu version.
 
 ## Install on Ubuntu
 
 **Requirements** · Ubuntu 26.04 LTS with GNOME 50, an Intel or AMD 64-bit processor, internet for setup and 5 GB free.
 
-1. [Download Cadence Setup](https://github.com/blakeforcier/cadence/releases/download/v0.1.0/cadence-setup_0.1.0_amd64.deb), open the `.deb` with **App Center** and click **Install**.
+1. [Download Cadence Setup](https://github.com/blakeforcier/cadence/releases/download/v0.2.0-preview.2/cadence-setup_0.2.0~preview2_amd64.deb), open the `.deb` with **App Center** and click **Install**.
 2. Press the **Super** key, search for **Cadence Setup**, open it and click **Install Cadence**. Setup downloads about 3.4 GB and checks the model files. You can resume interrupted model downloads.
 3. Click **Open Cadence** to try the editor. **Sign out of Ubuntu and back in once** to activate F10 and the top-bar icon. You can close the editor and still use F10.
 
-If the file opens in Archive Manager, right-click it and choose **Open With → App Center**. Alternatively, run `sudo apt install ~/Downloads/cadence-setup_0.1.0_amd64.deb` and continue with step 2. The [release page](https://github.com/blakeforcier/cadence/releases/tag/v0.1.0) includes a SHA-256 checksum.
+If the file opens in Archive Manager, right-click it and choose **Open With → App Center**. Alternatively, run `sudo apt install ~/Downloads/cadence-setup_0.2.0~preview2_amd64.deb` and continue with step 2. The [release page](https://github.com/blakeforcier/cadence/releases/tag/v0.2.0-preview.2) includes a SHA-256 checksum.
 
 Cadence is an independent GTK 4 app inspired by [Google Rambler](https://support.google.com/googlebook/answer/18429213?hl=en-IN) and [Michler Labs’ desktop dictation app](https://michlerlabs.com/posts/rambler). It uses Whisper and Qwen locally. Setup includes Google Cloud CLI for optional Gemini Live support. [Cloud processing](#choose-how-cadence-processes-recordings) stays off until you enable it.
 
@@ -40,7 +40,7 @@ These clips show Cadence running on Ubuntu with synthetic speech and local proce
 
 ### Switch tone while you talk
 
-Click the icon next to the timer and pick **Personal**. The heart shows which tone is active. Turn on [Remember tones from the pill](#writing-styles) to keep your choice for that app or Chrome website.
+Click the icon next to the timer and pick **Personal**. Open it again to choose an **Emoji level**. The heart shows which tone is active. Turn on [Remember styles from the pill](#writing-styles) to keep your choice for that app or Chrome website.
 
 <p align="center">
   <picture>
@@ -72,7 +72,7 @@ Give Gmail a professional tone and keep Messages casual. Choose the color of the
 ## Dictate at the cursor
 
 1. Put the cursor in a text field. Hold **F10**, speak, then release. For hands-free recording, tap **F10** once to start and again to finish.
-2. By default, a steady emerald green edge marks recording. The glow around the timer gently expands as you speak and fades during pauses. It adapts to your input level without changing the recorded audio. Click ✓ to finish or × to cancel. The timer changes to “Writing…” during processing. Red signals an error. **Esc** cancels while recording. Clips shorter than half a second are discarded.
+2. A thin green line marks the active display while recording. The edges and the timer pill brighten gently as you speak and fade during pauses. The animation follows microphone volume without changing the recorded audio. Click ✓ to finish or × to cancel. The timer changes to “Writing…” during processing. Red signals an error. **Esc** cancels while recording. Clips shorter than half a second are discarded.
 3. Stay in the original window for automatic insertion. Review what was inserted and send it yourself. You can start another recording while the previous one is processing. Cadence processes recordings in order.
 4. If you switch windows, a review card offers **Insert**, **Copy**, or **Discard**. Insert refocuses the original window. Multiline text and incomplete cleanup also go to review.
 
@@ -87,29 +87,30 @@ Click the green waveform on the right of the top bar to open Cadence or its **Se
 Click the gear in Cadence or press **Ctrl+,**. Changes save automatically. Press **Esc** to return to the editor.
 
 - **Dictation** lets you adjust cleanup and language detection. English is the default. Click **Test mic** to see your input level for up to ten seconds. Leaving the page stops the test. Test audio stays in memory and is discarded without transcription.
-- **Writing styles** sets the tone, emoji count and personal instructions for new dictation. Choose a default or customize an app or website.
+- **Pause media while recording** is on by default under **Settings → Dictation**. Cadence pauses playing music or videos through Ubuntu’s MPRIS media controls. When recording ends or is canceled, it resumes only players it paused that still report the same paused track. The mic test leaves playback alone. Sites and apps without media controls may keep playing.
+- **Writing styles** sets the tone, emoji level and personal instructions for new dictation. Choose a default or customize an app or website.
 - **Processing** selects Gemini Live, on-device models, Antigravity or the Gemini API. The provider badge in the editor opens this page directly.
-- **Overlay** previews the recording pill. Choose one of six accent colors, switch the voice shimmer or screen border on or off, and control the live transcript. These choices apply to subsequent desktop recordings.
-- **Shortcuts** lets you change F10 or turn it off. While active, the dictation key takes precedence over app shortcuts. The page also lists editor shortcuts.
+- **Overlay** previews the recording pill. Choose one of six accent colors and control the live transcript. Turn off **Voice shimmer** for a steady border and pill, or turn off **Screen border** to keep just the pill. These choices apply to subsequent desktop recordings.
+- **Shortcuts** lets you search for a function key or a combination such as Ctrl+Shift+D, or turn off the shortcut. Choose a combination that is free in GNOME. While active, the dictation key takes precedence over app shortcuts. The page also lists editor shortcuts.
 - **Vocabulary** guides cleanup. Type a name or term and press **Enter**, or paste several separated by commas. Click a saved term to remove it. Check spelling before sending.
 
 ### Writing styles
 
 Open **Settings → Writing styles**. Use **Default style** for all apps, or choose **Add app** and search for an installed app. Each app starts with a copy of the default. Select it in the dropdown to change it later. The trash button returns that app to the default.
 
-**Change tone while talking.** Tap F10 to record hands-free, then click the icon with the small arrow beside the timer. The checked tone is active. Choose another tone to apply it to the entire recording. Recording and live captions continue while the menu is open. Press **Esc** to close the menu, then **Esc** again to cancel recording. By default, the choice lasts for this recording only. Emoji count and personal instructions stay in effect.
+**Change tone while talking.** Tap F10 to record hands-free, then click the icon with the small arrow beside the timer. The checkmark shows the active tone. Choose a tone or an emoji level to apply it to the entire recording. Recording and live captions continue while the menu is open. Press **Esc** to close the menu, then **Esc** again to cancel recording. By default, the choice lasts for this recording only. Changing a tone keeps your emoji level and personal instructions.
 
-**Remember tones from the pill** is off by default. Turn it on in **Settings → Writing styles** to save a tone as soon as you pick it, even if you cancel that recording. The menu tells you whether it will save for the app or the exact Chrome website where you started recording. If Cadence can’t identify the app or Chrome site, the choice lasts for one recording. Turning the switch off stops new saves. To edit or remove a saved rule, select it in **Writing styles**.
+**Remember styles from the pill** is off by default. Turn it on in **Settings → Writing styles** to save a tone or emoji level as soon as you pick it, even if you cancel that recording. The menu tells you whether it will save for the app or the exact Chrome website where you started recording. If Cadence can’t identify the app or Chrome site, the choice lasts for one recording. Turning the switch off stops new saves. To edit or remove a saved rule, select it in **Writing styles**.
 
 Chrome may briefly show an ellipsis while Cadence checks the website rule. Tone selection is available for new dictation with **Clean up dictation** on. Explicit voice edits still show **Edit**. Click the tone icon in **Settings → Overlay** to open **Writing styles** and change a saved preference.
 
 - Choose **As spoken**, **Formal**, **Professional**, **Casual**, **Personal** or **Concise**. Personal aims for a warm, conversational voice. Use **Personal instructions** to describe your own habits, such as “Keep my contractions and avoid exclamation points.” Cadence does not learn from other messages.
-- For emojis, **As spoken** keeps the normal transcription behavior. **None** filters emoji. A number from **1** to **5** requests that many per message and trims extras. The model may use fewer.
+- For **Emoji level**, **As spoken** keeps the normal transcription behavior and **None** removes emojis. **Light** adds an occasional emoji, **Moderate** suits friendly messages, and **Expressive** uses more where appropriate. The level guides frequency based on the message and its length. Set it under **Default style** to use it everywhere without a more specific rule. Old counts migrate automatically to Light (1), Moderate (2–3) or Expressive (4–5).
 - Enter sample text and click **Try style** to preview it locally. Check any important details before sending.
 
 **Chrome websites** · Choose **Add site** and select **Gmail** (`mail.google.com`) or **Google Messages** (`messages.google.com`), or paste another website address. Each website starts with a copy of the Chrome style or the default. Change its tone, emojis and personal instructions independently. Matching uses the exact hostname across accounts and tabs. A different subdomain needs its own rule. Removing a website rule restores the browser style.
 
-When you have website rules or **Remember tones from the pill** is on, Cadence checks Chrome’s active web document locally through Ubuntu’s AT-SPI accessibility interface when you start new dictation and checks the hostname again before returning the result. No browser extension is needed. Only the hostname is used for matching. Paths, queries and page contents are excluded from the rules. If the site cannot be identified, the browser style applies, then the default. If an identified site changes or becomes unavailable while processing, Cadence shows the result for review. Keep the cursor in the same field until insertion.
+When you have website rules or **Remember styles from the pill** is on, Cadence checks Chrome’s active web document locally through Ubuntu’s AT-SPI accessibility interface when you start new dictation and checks the hostname again before returning the result. No browser extension is needed. Only the hostname is used for matching. Paths, queries and page contents are excluded from the rules. If the site cannot be identified, the browser style applies, then the default. If an identified site changes or becomes unavailable while processing, Cadence shows the result for review. Keep the cursor in the same field until insertion.
 
 F10 uses the app GNOME identifies when recording starts. Unrecognized windows and the clipboard shortcut use the default. The editor uses the Cadence app rule when configured. Styles require **Dictation → Clean up dictation** and apply to the final message. Live captions, explicit voice edits and the original transcript remain independent.
 
@@ -188,7 +189,11 @@ For a separate copy-only workflow, turn on **Clipboard shortcut** in **Settings 
 
 ## Install or update
 
-**Using the Ubuntu package** · Install the latest [Cadence Setup release](https://github.com/blakeforcier/cadence/releases/latest), close the editor after saving your draft, then run **Cadence Setup → Update**. Each desktop account runs setup separately. Existing models are verified and reused. The package installs the setup app and its dependencies. The setup app installs Cadence in your home folder.
+Starting with preview 2, a successful push to `main` publishes a signed app update. Ubuntu checks at login and about every 30 minutes using a user timer. The overlay waits for dictation and review to finish. Reopen the editor for updated editor controls. Turn this off under **Settings → Dictation → Automatic updates**. Run `systemctl --user start cadence-update.service` to trigger an enabled check immediately. Check the log with `journalctl --user -u cadence-update.service`.
+
+[Windows and Mac](desktop/README.md) check while running. All three systems keep their own shortcut and settings. The updater checks an Ed25519 signature before installing code. It sends no audio or settings to GitHub. Updates to bundled runtimes, launchers, the desktop updater itself or models require a fresh installer. Versions before preview 2 need a one-time upgrade.
+
+**Using the Ubuntu package** · Install the latest [Cadence Setup release](https://github.com/blakeforcier/cadence/releases/tag/v0.2.0-preview.2), close the editor after saving your draft, then run **Cadence Setup → Update**. Each desktop account runs setup separately. Existing models are verified and reused. The package installs the setup app and its dependencies. The setup app installs Cadence in your home folder.
 
 **From source** · Install the prerequisites below and run the following as your regular desktop user.
 
@@ -209,7 +214,7 @@ For a full install or to refresh local dependencies, run `./install.sh` in the p
 The installer expects the Ubuntu Universe repository, GCC, curl, GTK 4, GStreamer and Python GObject bindings. For a minimal desktop missing dependencies, install the prerequisites first.
 
 ```sh
-sudo apt install gcc libc6-dev gir1.2-atspi-2.0 gir1.2-secret-1 gnome-keyring curl python3-gi gir1.2-gtk-4.0 gir1.2-gst-plugins-base-1.0 gstreamer1.0-pulseaudio gstreamer1.0-plugins-base libvulkan1 libsdl2-2.0-0 libgomp1
+sudo apt install gcc libc6-dev gir1.2-atspi-2.0 gir1.2-secret-1 gnome-keyring curl python3-cryptography python3-gi gir1.2-gtk-4.0 gir1.2-gst-plugins-base-1.0 gstreamer1.0-pulseaudio gstreamer1.0-plugins-base libvulkan1 libsdl2-2.0-0 libgomp1
 ```
 
 After installation run `./cadence.py` from the checkout for development. Use `CADENCE_CPU=1 ./cadence.py` to force CPU inference with the app closed. By default the inference tools try Vulkan and retry failed runs on CPU. They exit after each task. No local server runs between recordings.
@@ -223,7 +228,7 @@ Sign out of Gemini Live to revoke its Google authorization. If you saved an API 
 To run unit tests before installing Cadence, use Ubuntu 26.04 with the prerequisites above and `python3-websockets`. The full installer already includes a private copy of this package. Unit tests use simulated audio and services and do not require model downloads or Google credentials.
 
 
-Run `python3 -m unittest discover -s tests` for the engine, API and worker tests. After installation, `tests/desktop.sh` runs the desktop tests with Xvfb, ffmpeg and espeak-ng. The tests use sample audio from the Ubuntu whisper.cpp package and a synthetic voice command. They use a private D-Bus session and memory-backed GNOME settings. They never record a physical microphone. Run `tests/wayland.sh` for the end-to-end GNOME Shell 50 test. It launches a disposable headless Wayland session, plays sample audio into the worker and verifies the shimmer and insertion into a GTK window. Repeat with `CADENCE_TEST_ANTIGRAVITY=1 tests/wayland.sh` or `CADENCE_TEST_GEMINI=1 tests/wayland.sh` for simulated cloud results. Run `CADENCE_TEST_LIVE=1 tests/wayland.sh` to check simulated streaming previews and insertion. The Gemini API run uses the top-bar menu to start, cancel and finish dictation, and checks the mint accent with the border and shimmer disabled. The Antigravity run checks the glow with quiet speech, installs an update during dictation and checks that the next F10 press uses the new overlay and helper in the same session. Run `CADENCE_TEST_EDITS=1 tests/wayland.sh` to test the local preview, transcript switch, undo, redo, follow-up, selection editing and stale cursor protection. With Google Chrome installed, `CADENCE_TEST_SITES=1 tests/wayland.sh` saves and recalls separate tones for two local websites with matching page titles in a disposable browser profile. Run `CADENCE_TEST_TONE=1 tests/wayland.sh` to exercise the tone picker with a virtual pointer and simulated Live captions. Run `tests/keyring.sh` to exercise storing, replacing and removing a dummy credential in a private keyring. The automated tests use simulated cloud clients and send no audio to Google.
+Run `python3 -m unittest discover -s tests` for the engine, API and worker tests. After installation, `tests/desktop.sh` runs the desktop tests with Xvfb, ffmpeg and espeak-ng. The tests use sample audio from the Ubuntu whisper.cpp package and a synthetic voice command. They use a private D-Bus session and memory-backed GNOME settings. They never record a physical microphone. Run `tests/wayland.sh` for the end-to-end GNOME Shell 50 test. It launches a disposable headless Wayland session, plays sample audio into the worker and verifies the shimmer and insertion into a GTK window. Repeat with `CADENCE_TEST_ANTIGRAVITY=1 tests/wayland.sh` or `CADENCE_TEST_GEMINI=1 tests/wayland.sh` for simulated cloud results. Run `CADENCE_TEST_LIVE=1 tests/wayland.sh` to check simulated streaming previews, insertion and the rendered glow on all four screen edges. The Gemini API run uses the top-bar menu to start, cancel and finish dictation, and checks the mint accent with the border and shimmer disabled. The Antigravity run checks the glow with quiet speech, installs an update during dictation and checks that the next F10 press uses the new overlay and helper in the same session. Run `CADENCE_TEST_EDITS=1 tests/wayland.sh` to test the local preview, transcript switch, undo, redo, follow-up, selection editing and stale cursor protection. With Google Chrome installed, `CADENCE_TEST_SITES=1 tests/wayland.sh` saves and recalls separate tones for two local websites with matching page titles in a disposable browser profile. Run `CADENCE_TEST_TONE=1 tests/wayland.sh` to exercise the tone picker with a virtual pointer and simulated Live captions. Run `tests/keyring.sh` to exercise storing, replacing and removing a dummy credential in a private keyring. The automated tests use simulated cloud clients and send no audio to Google.
 
 ## Components
 

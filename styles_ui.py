@@ -30,8 +30,8 @@ class WritingStyles(Gtk.Box):
                      if app.get_id() and app.should_show()}
         self.app_id = self.site = ""
         self.append(box(window.toggle_row(
-            "remember_tones", "Remember tones from the pill",
-            "Save your choice for each app or, in Chrome, each website."),
+            "remember_tones", "Remember styles from the pill",
+            "Save tone and emoji choices for each app or Chrome website."),
             vertical=True, css="settings-card"))
         self.scope = selector("Style for", [])
         self.scope.connect("notify::selected", self.select_scope)
@@ -54,7 +54,10 @@ class WritingStyles(Gtk.Box):
                         self.hint, vertical=True, css="style-scope", space=10))
 
         self.tone = selector("Tone", writing.TONES)
-        self.emojis = selector("Emojis per message", writing.EMOJIS)
+        self.emojis = selector("Emoji level", writing.EMOJIS)
+        self.emoji_hint = label("", "setting-detail", xalign=0, wrap=True)
+        self.emojis.connect("notify::selected", self.describe_level)
+        self.describe_level()
         self.note = Gtk.Entry(placeholder_text="Use contractions, short sentences and no exclamation points",
                               max_length=writing.NOTE_LIMIT, width_chars=15)
         self.note.update_property([Gtk.AccessibleProperty.LABEL], ["Personal instructions"])
@@ -62,10 +65,9 @@ class WritingStyles(Gtk.Box):
         self.emojis.connect("notify::selected", self.changed)
         self.note.connect("changed", self.changed)
         tone = box(label("Tone", "row-title", xalign=0), self.tone, vertical=True)
-        count = box(label("Emojis", "row-title", xalign=0), self.emojis, vertical=True)
-        self.append(box(box(tone, count, homogeneous=True, space=14),
-                        label("Numbers set a target and a maximum per message.", "setting-detail",
-                              xalign=0, wrap=True),
+        level = box(label("Emoji level", "row-title", xalign=0), self.emojis, vertical=True)
+        self.append(box(box(tone, level, homogeneous=True, space=14),
+                        self.emoji_hint,
                         box(label("Personal instructions", "row-title", xalign=0),
                             label("Optional", "setting-detail")), self.note,
                         vertical=True, css="style-controls", space=11))
@@ -87,6 +89,12 @@ class WritingStyles(Gtk.Box):
         self.prepend(self.cleanup_hint)
         self.cleanup_hint.set_visible(not window.owner.settings["clean"])
         self.refresh_scopes("")
+
+    def describe_level(self, *_):
+        level = self.emojis.get_selected_item().get_string()
+        hints = {"As spoken": "Keeps dictated emojis. Choose a level to add them automatically.",
+                 "None": "Removes emojis from new dictation.", **writing.EMOJI_GUIDES}
+        self.emoji_hint.set_text(hints[level])
 
     def app_name(self, key):
         app = self.apps.get(key)

@@ -128,7 +128,7 @@ def apply_style(text, style, words="", *, local_cleanup=False):
     guide = writing.guidance(style)
     if local_cleanup or guide:
         text = revise(text, words=words, style_guide=guide)
-    result = writing.limit_emojis(text, style["emojis"])
+    result = writing.apply_emojis(text, style["emojis"])
     if not result:
         raise EngineError("The writing style left no text.")
     return result
@@ -159,7 +159,8 @@ def process(audio, mode, draft="", language="en", clean=True, words="", provider
     try:
         return apply_style(text, style, words, local_cleanup=not backend), heard, None
     except EngineError as exc:
-        return text, heard, f"Kept the transcript. {exc}"
+        result = writing.apply_emojis(text, writing.normalize(style)["emojis"])
+        return result or text, heard, f"Kept the transcript. {exc}"
 
 
 # Only infer a follow-up for a recent, verified insertion. The explicit Edit

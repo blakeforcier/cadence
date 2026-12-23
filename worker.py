@@ -50,8 +50,9 @@ class Worker:
                 lookup = settings.pop("site_lookup", None)
                 host = lookup.result() if lookup else ""
                 style = writing.resolve(settings, context.get("appId", ""), host)
-                if "tone" in context:
-                    style["tone"] = context["tone"]
+                for field in ("tone", "emojis"):
+                    if field in context:
+                        style[field] = context[field]
                 text, heard, warning = engine.process(
                     audio, "edit" if edit else "quick", draft=draft if edit else "",
                     language="auto" if settings["auto"] else "en", clean=settings["clean"],
@@ -106,10 +107,12 @@ class Worker:
         defaults = {"accent": preferences.DEFAULT_ACCENT, "border": True, "shimmer": True}
         appearance = {k: settings.get(k, v) for k, v in defaults.items()}
         # None means Chrome is still resolving. An empty host uses the app rule.
-        if (host is not None or context.get("tone")) and not context.get("edit"):
+        if (host is not None or context.get("tone") or context.get("emojis")) and not context.get("edit"):
             appearance["tone"] = context.get("tone") or writing.tone_label(settings, context.get("appId", ""), host)
             if settings.get("clean", True):
                 appearance["tones"] = list(writing.TONES)
+                style = writing.resolve(settings, context.get("appId", ""), host)
+                appearance["emojis"] = context.get("emojis", style["emojis"])
                 scope = self.tone_scope()
                 if scope:
                     appearance["remember"] = scope
@@ -183,7 +186,8 @@ class Worker:
             self.settings["context"] = json.loads(extra[0]) if extra else {}
             self.next_preview = engine.RATE * 3
             try:
-                self.recorder.start(lambda: self.stop(error=True), self.stop)
+                self.recorder.start(lambda: self.stop(error=True), self.stop,
+                                    pause_media=self.settings.get("pause_media", True))
             except engine.EngineError as exc:
                 send("error", ident, message=str(exc))
                 return
@@ -208,18 +212,19 @@ class Worker:
                 # Use the same lookup as consume(), without waiting on the audio thread.
                 lookup.add_done_callback(lambda future: GLib.idle_add(self.site_ready, ident, future.result()))
             self.timer = GLib.timeout_add(METER_MS, self.tick)
-        elif self.active == ident and action == "tone" and extra:
-            tone = json.loads(extra[0])
+        elif self.active == ident and action in ("tone", "emojis") and extra:
+            value = json.loads(extra[0])
+            choices = writing.TONES if action == "tone" else writing.EMOJIS
             context = self.settings["context"]
-            if (isinstance(tone, str) and tone in writing.TONES and self.settings.get("clean", True)
+            if (isinstance(value, str) and value in choices and self.settings.get("clean", True)
                     and not context.get("edit")):
-                context["tone"] = tone
+                context[action] = value
                 if self.tone_scope():
                     try:
-                        if not preferences.remember_tone(context["appId"], self.site_host, tone):
+                        if not preferences.remember_choice(context["appId"], self.site_host, action, value):
                             self.settings["remember_tones"] = False
                     except OSError:
-                        send("notice", ident, message="Could not save the tone. It applies to this recording only.")
+                        send("notice", ident, message="Could not save the style. It applies to this recording only.")
                 self.show_status(ident)
         elif self.active == ident and action in ("stop", "cancel"):
             self.stop(cancel=action == "cancel")

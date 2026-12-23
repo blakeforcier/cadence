@@ -9,6 +9,7 @@ gi.require_version("GstApp", "1.0")
 from gi.repository import Gst, GstApp
 
 from engine import RATE, MAX_SECONDS, EngineError, wav_bytes
+import media
 
 Gst.init(None)
 
@@ -50,10 +51,11 @@ class Recorder:
     def __init__(self, source="pulsesrc"):
         self.source = source
         self.pipeline = None
+        self.media_pipe = None
         self.pcm = bytearray()
         self.meter = VoiceMeter()
 
-    def start(self, on_error, on_end):
+    def start(self, on_error, on_end, *, pause_media=False):
         self.pcm.clear()
         self.meter = VoiceMeter()
         try:
@@ -71,6 +73,8 @@ class Recorder:
         except Exception as exc:
             self.stop()
             raise EngineError("Microphone unavailable. Check Ubuntu Sound settings.") from exc
+        if pause_media:
+            self.media_pipe = media.begin()
 
     def _read(self, sink):
         buf = sink.emit("pull-sample").get_buffer()
@@ -84,6 +88,9 @@ class Recorder:
             self.pipeline.get_bus().remove_signal_watch()
             self.pipeline.set_state(Gst.State.NULL)
             self.pipeline = None
+        if self.media_pipe is not None:
+            self.media_pipe.close(None)
+            self.media_pipe = None
 
     def finish(self, stream=None):
         self.stop()

@@ -24,6 +24,7 @@
   border-radius: 11px; font-size: 14px; font-weight: 500;
 }
 .cadence-tone-option:hover { background-color: #2a332e; }
+.cadence-emoji-option { padding: 8px; min-width: 19px; }
 .cadence-tone-option:checked { background-color: #114429; color: #93f8b8; }
 .cadence-tone-items { spacing: 8px; min-width: 144px; }
 .cadence-sheen {

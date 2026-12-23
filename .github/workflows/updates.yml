@@ -1,0 +1,51 @@
+name: Cadence app updates
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cadence-app-updates
+  cancel-in-progress: false
+jobs:
+  test:
+    if: github.repository == 'blakeforcier/cadence' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libglib2.0-bin libportaudio2 libegl1 libxkbcommon0 libgl1
+          python3 -m venv /tmp/cadence-test
+          source /tmp/cadence-test/bin/activate
+          pip install -r desktop/requirements.txt
+          python -m unittest desktop.test_desktop desktop.test_updates
+          glib-compile-schemas --strict --dry-run extension/schemas
+          for script in extension/*.js; do node --input-type=module --check < "$script"; done
+  publish:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Sign tested source
+        env:
+          SIGNING_KEY: ${{ secrets.CADENCE_UPDATE_SIGNING_KEY }}
+        run: PYTHONPATH=. /usr/bin/python3 packaging/channel.py
+      - name: Publish only the head of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          tag=cadence-updates-v1
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "Automatic updates for Cadence" --notes "Signed app code for the built-in updater. For installation, use the downloads linked in the README."
+          fi
+          gh release upload "$tag" cadence-v1.bin --clobber

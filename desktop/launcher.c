@@ -11,7 +11,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE prev, PWSTR args, int show) {
     wcscpy(name, L"python312.dll");
     HMODULE lib = LoadLibraryW(path);
     int (*run)(int, wchar_t **) = lib ? (void *)GetProcAddress(lib, "Py_Main") : NULL;
-    wcscpy(name, L"app\\desktop\\app.py");
+    wcscpy(name, L"app\\boot.py");
     wchar_t *argv[] = {exe, L"-I", L"-B", path, NULL};
     int result = run ? run(4, argv) : 1;
     if (result)
@@ -34,7 +34,7 @@ int main(void) {
     if (!lib) return 1;
     int (*run)(int, char **) = dlsym(lib, "Py_BytesMain");
     if (!run) return 1;
-    int count = snprintf(path, sizeof(path), "%.*s/../Resources/app/desktop/app.py",
+    int count = snprintf(path, sizeof(path), "%.*s/../Resources/app/boot.py",
                          (int)(strrchr(exe, '/') - exe), exe);
     if (count < 0 || count >= sizeof(path)) return 1;
     char *argv[] = {exe, "-I", "-B", path, NULL};

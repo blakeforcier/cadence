@@ -1,14 +1,16 @@
-"""Register only F10 with the OS. Remember the foreground destination for paste."""
+"""Register only the selected shortcut with the OS. Remember the foreground destination for paste."""
 import ctypes as ct
 from ctypes import wintypes
 import sys
+
+import hotkeys
 
 from PySide6.QtCore import QAbstractNativeEventFilter, QTimer
 
 
 class Windows(QAbstractNativeEventFilter):
-    F10 = 0x79
     ID = 0x4344
+    registered = False
 
     def __init__(self, app, pressed, released):
         super().__init__()
@@ -18,21 +20,38 @@ class Windows(QAbstractNativeEventFilter):
         self.released = released
         self.timer = QTimer(app)
         self.timer.timeout.connect(self.check_release)
-        self.registered = bool(self.api.RegisterHotKey(None, self.ID, 0x4000, self.F10))
+        app.installNativeEventFilter(self)
+        app.aboutToQuit.connect(self.unregister)
+
+    def unregister(self):
+        self.timer.stop()
         if self.registered:
-            app.installNativeEventFilter(self)
-            app.aboutToQuit.connect(lambda: self.api.UnregisterHotKey(None, self.ID))
+            self.api.UnregisterHotKey(None, self.ID)
+            self.registered = False
+
+    def bind(self, value):
+        # Reserve the replacement first. A collision leaves the old key usable.
+        if value == "Off":
+            self.unregister()
+            return True
+        key, mask = hotkeys.windows(value)
+        new_id = self.ID ^ 1
+        if not self.api.RegisterHotKey(None, new_id, mask, key):
+            return False
+        self.unregister()
+        self.ID, self.key, self.registered = new_id, key, True
+        return True
 
     def nativeEventFilter(self, kind, address):
         msg = wintypes.MSG.from_address(int(address))
-        if msg.message == 0x312 and msg.wParam == self.ID:  # WM_HOTKEY
+        if self.registered and msg.message == 0x312 and msg.wParam == self.ID:  # WM_HOTKEY
             self.timer.start(15)
             self.pressed.emit()
             return True, 0
         return False, 0
 
     def check_release(self):
-        if not self.api.GetAsyncKeyState(self.F10) & 0x8000:
+        if not self.api.GetAsyncKeyState(self.key) & 0x8000:
             self.timer.stop()
             self.released.emit()
 
@@ -82,13 +101,35 @@ class Mac:
         self.ref, self.key = ptr(), ptr()
         keyboard = int.from_bytes(b'keyb', 'big')
         events = (Pair * 2)(Pair(keyboard, 5), Pair(keyboard, 6))
+        self.carbon = carbon
+        self.event_target = target
         self.registered = False
-        if carbon.InstallEventHandler(target, self.handler, 2, events, None, ct.byref(self.ref)):
-            return
-        app.aboutToQuit.connect(lambda: carbon.RemoveEventHandler(self.ref))
-        if not carbon.RegisterEventHotKey(109, 0, Pair(0x43414445, 1), target, 0, ct.byref(self.key)):
-            self.registered = True
-            app.aboutToQuit.connect(lambda: carbon.UnregisterEventHotKey(self.key))
+        self.identifier = 0
+        self.available = not carbon.InstallEventHandler(target, self.handler, 2, events, None, ct.byref(self.ref))
+        if self.available:
+            app.aboutToQuit.connect(self.unregister)
+            app.aboutToQuit.connect(lambda: carbon.RemoveEventHandler(self.ref))
+
+    def unregister(self):
+        if self.registered:
+            self.carbon.UnregisterEventHotKey(self.key)
+            self.registered = False
+
+    def bind(self, value):
+        if value == "Off":
+            self.unregister()
+            return True
+        if not self.available:
+            return False
+        code, mask = hotkeys.mac(value)
+        new_key = ct.c_void_p()
+        self.identifier += 1
+        if self.carbon.RegisterEventHotKey(code, mask, Pair(0x43414445, self.identifier),
+                                           self.event_target, 0, ct.byref(new_key)):
+            return False
+        self.unregister()
+        self.key, self.registered = new_key, True
+        return True
 
     def target(self):
         app = self.workspace.frontmostApplication()

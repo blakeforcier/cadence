@@ -228,7 +228,7 @@ class Window(Gtk.ApplicationWindow):
         self.span = self.target()
         self.tell()
         try:
-            self.recorder.start(self.mic_error, self.finish)
+            self.recorder.start(self.mic_error, self.finish, pause_media=self.settings["pause_media"])
         except engine.EngineError as exc:
             self.tell(str(exc), True)
             return

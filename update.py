@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import sys
 
 from gi.repository import GLib
 
@@ -14,8 +15,8 @@ ROOT = Path(__file__).resolve().parent
 DATA = Path(GLib.get_user_data_dir())
 APP = DATA / "cadence-dictation"
 EXT = DATA / "gnome-shell/extensions/cadence@local"
-WORKER = ("worker.py", "websites.py", "writing.py", "audio.py", "engine.py", "gemini.py", "gemini_live.py", "antigravity_acp.py", "preferences.py")
-EDITOR = ("widgets.py", "settings_ui.py", "styles_ui.py", "cadence.py", "shortcuts.py", "style.css", "cadence.svg")
+WORKER = ("worker.py", "websites.py", "writing.py", "audio.py", "media.py", "engine.py", "gemini.py", "gemini_live.py", "antigravity_acp.py", "preferences.py")
+EDITOR = ("hotkeys.py", "updates.py", "widgets.py", "settings_ui.py", "styles_ui.py", "cadence.py", "shortcuts.py", "style.css", "cadence.svg")
 SHARED_ICONS = ("antigravity.png", "gemini-live.svg") + tuple(
     path.name for path in sorted((ROOT / "extension").glob("tone-*.svg")))
 OVERLAY = ("dictation.js", "glow.js", "panel.js", "panel-wave.svg", "stylesheet.css") + SHARED_ICONS
@@ -96,7 +97,7 @@ def update():
     else:
         for _ in range(20):
             if active_release() == revision:
-                print("F10 is using this version.")
+                print("The dictation shortcut is using this version.")
                 break
             time.sleep(0.05)
         else:
@@ -113,3 +114,6 @@ def update():
 
 if __name__ == "__main__":
     update()
+    if "--automatic" not in sys.argv:
+        import updates
+        updates.enable_timer(APP)

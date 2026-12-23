@@ -32,18 +32,30 @@ function toneIcon(name) {
 }
 
 export class Glow {
-    constructor(monitor, finish, edit, chooseTone) {
+    constructor(monitor, finish, edit, chooseStyle) {
         const {x, y, width, height} = monitor;
         this.root = new St.Widget({x, y, width, height, reactive: false});
-        this.rim = new St.Widget({width, height, opacity: 100});
+        this.rim = new St.Widget({width, height, opacity: 128});
         this.root.add_child(this.rim);
+        // Animate only narrow strips, keeping the middle of the display untouched.
+        const depth = Math.max(14, Math.min(28, Math.round(height / 72)));
+        this.edges = [
+            ['top', 0, 0, width, depth],
+            ['bottom', 0, height - depth, width, depth],
+            ['left', 0, 0, depth, height],
+            ['right', width - depth, 0, depth, height],
+        ].map(([side, x, y, width, height]) => {
+            const edge = new St.Widget({x, y, width, height, opacity: 0, reactive: false});
+            this.root.add_child(edge);
+            return {side, edge};
+        });
 
         const anchor = new St.Widget({
             layout_manager: new Clutter.BinLayout(), width, height: 54, y: height - 103,
         });
         this.root.add_child(anchor);
         this.edit = edit;
-        this.chooseTone = chooseTone;
+        this.chooseStyle = chooseStyle;
         const previewAnchor = new St.Widget({
             layout_manager: new Clutter.BinLayout(), width, height: height - 112,
         });
@@ -102,9 +114,9 @@ export class Glow {
     openTones() {
         if (!this.tone.reactive || !this.tone.visible)
             return;
-        const {tones, tone, remember} = this.appearance;
-        const title = remember === 'site' ? 'Save tone for this website' :
-            remember === 'app' ? 'Save tone for this app' : 'Tone for this recording';
+        const {tones, tone, remember, emojis} = this.appearance;
+        const title = remember === 'site' ? 'Save style for this website' :
+            remember === 'app' ? 'Save style for this app' : 'Style for this recording';
         this.toneMenu.add_child(new St.Label({text: title, style_class: 'cadence-tone-title'}));
         this.options = new Map();
         let row;
@@ -114,7 +126,7 @@ export class Glow {
                 this.toneMenu.add_child(row);
             }
             const selected = name === tone;
-            const option = new St.Button({style_class: 'cadence-tone-option', reactive: true,
+            const option = new St.Button({style_class: 'cadence-tone-option', reactive: true, x_expand: true,
                 can_focus: false, track_hover: true, checked: selected, accessible_name: name});
             const items = new St.BoxLayout({style_class: 'cadence-tone-items'});
             items.add_child(new St.Icon({gicon: toneIcon(name), icon_size: 18}));
@@ -125,11 +137,27 @@ export class Glow {
             option.connect('clicked', () => {
                 this.closeTones();
                 if (!selected || remember)
-                    this.chooseTone(name);
+                    this.chooseStyle('tone', name);
             });
             row.add_child(option);
             this.options.set(name, option);
         }
+        this.toneMenu.add_child(new St.Label({text: 'Emoji level', style_class: 'cadence-tone-title'}));
+        const levels = new St.BoxLayout({style_class: 'cadence-tone-row'});
+        this.emojiOptions = new Map();
+        for (const level of ['As spoken', 'None', 'Light', 'Moderate', 'Expressive']) {
+            const option = new St.Button({style_class: 'cadence-tone-option cadence-emoji-option',
+                label: level, x_expand: true, reactive: true, can_focus: false, track_hover: true,
+                checked: emojis === level, accessible_name: 'Emoji level, ' + level});
+            option.connect('clicked', () => {
+                this.closeTones();
+                if (level !== emojis || remember)
+                    this.chooseStyle('emojis', level);
+            });
+            this.emojiOptions.set(level, option);
+            levels.add_child(option);
+        }
+        this.toneMenu.add_child(levels);
         this.toneMenu.show();
         this.arrow.icon_name = 'pan-down-symbolic';
         // Keep the application's text field focused. Never grab the keyboard.
@@ -151,6 +179,7 @@ export class Glow {
         this.toneMenu.hide();
         this.toneMenu.destroy_all_children();
         this.options = null;
+        this.emojiOptions = null;
         this.arrow.icon_name = 'pan-up-symbolic';
         return true;
     }
@@ -175,7 +204,7 @@ export class Glow {
             if (this.animate)
                 GLib.source_remove(this.animate);
             this.animate = 0;
-            this.level = this.target = this.sheen.opacity = 0;
+            this.level = this.target = this.edgeLevel = this.sheen.opacity = 0;
             if (listening) {
                 this.start = this.last = this.lastSample = GLib.get_monotonic_time();
                 this.animate = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 33, () => this.frame());
@@ -199,8 +228,22 @@ export class Glow {
         this.appearance = appearance;
         const accent = Object.hasOwn(accents, appearance?.accent) ? appearance.accent : 'green';
         const tint = listening ? accents[accent] : colors[state];
-        this.rim.visible = appearance?.border !== false;
+        // Wait for the recording's preferences before lighting the display.
+        this.rim.visible = (!listening || appearance !== null) && appearance?.border !== false;
         this.rim.style = `border: 2px solid ${tint};`;
+        const rgb = tint.slice(1).match(/../g).map(hex => parseInt(hex, 16)).join(', ');
+        for (const {side, edge} of this.edges) {
+            edge.visible = listening && this.rim.visible && appearance?.shimmer !== false;
+            if (!edge.visible) {
+                edge.opacity = 0;
+                continue;
+            }
+            const vertical = side === 'top' || side === 'bottom';
+            const reverse = side === 'bottom' || side === 'right';
+            edge.style = `background-gradient-direction: ${vertical ? 'vertical' : 'horizontal'};
+                background-gradient-start: rgba(${rgb}, ${reverse ? 0 : 0.5});
+                background-gradient-end: rgba(${rgb}, ${reverse ? 0.5 : 0});`;
+        }
         this.pill.style = `border-color: ${tint};`;
         this.sheen.style_class = `cadence-sheen ${accent}`;
         // Reserve the icon slot while the worker reads the selected provider.
@@ -231,10 +274,19 @@ export class Glow {
             if (now - this.lastSample > 160000)
                 this.target = 0;
             const tau = this.target > this.level ? 0.075 : 0.19;
-            this.level += (this.target - this.level) * (1 - Math.exp((this.last - now) / 1e6 / tau));
+            const elapsed = (now - this.last) / 1e6;
+            this.level += (this.target - this.level) * (1 - Math.exp(-elapsed / tau));
             this.last = now;
             const light = this.appearance?.shimmer === false ? 0 : this.level;
             this.sheen.opacity = Math.round(255 * light);
+            // The larger area needs a gentler response than the pill.
+            const edgeTau = light > this.edgeLevel ? 0.10 : 0.28;
+            this.edgeLevel += (light - this.edgeLevel) * (1 - Math.exp(-elapsed / edgeTau));
+            const opacity = Math.round(255 * this.edgeLevel);
+            for (const {edge} of this.edges) {
+                if (edge.visible)
+                    edge.opacity = opacity;
+            }
             // Expand symmetrically by up to six pixels regardless of label length.
             const extent = 12 * light;
             if (this.sheen.width && this.sheen.height)

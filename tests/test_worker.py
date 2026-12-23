@@ -13,7 +13,8 @@ class FakeRecorder:
     def __init__(self):
         self.pcm = bytearray()
 
-    def start(self, on_error, on_end):
+    def start(self, on_error, on_end, *, pause_media=False):
+        self.pause_media = pause_media
         self.pcm.clear()
 
     def stop(self):
@@ -99,13 +100,27 @@ class WorkerTests(unittest.TestCase):
         style = {"accent": "lilac", "border": False, "shimmer": False}
         with patch("worker.preferences.load", return_value=dict(style, provider="local", words="private")):
             self.record(31, action="cancel")
-        send.assert_any_call("cloud", 31, provider="local", appearance=dict(style, tone="As spoken", tones=list(worker.writing.TONES)))
+        send.assert_any_call("cloud", 31, provider="local", appearance=dict(style, tone="As spoken", emojis="As spoken", tones=list(worker.writing.TONES)))
         send.assert_called_with("discard", 31)
+
+    @patch("worker.send")
+    def test_one_time_emoji_level_and_media_setting(self, send):
+        with patch("worker.preferences.load", return_value={"pause_media": False, "clean": True}):
+            self.worker.command('start 80 {"appId":"chat.desktop"}')
+            self.assertFalse(self.worker.recorder.pause_media)
+            self.worker.command('emojis 80 "Expressive"')
+            self.worker.command('emojis 80 "bad"')
+            self.worker.command('tone 80 "Formal"')
+            self.assertEqual(send.call_args.kwargs["appearance"]["emojis"], "Expressive")
+            self.worker.command("cancel 80")
+            self.worker.command('start 81 {"appId":"chat.desktop"}')
+            self.assertEqual(send.call_args.kwargs["appearance"]["emojis"], "As spoken")
+            self.worker.command("cancel 81")
 
     @patch("worker.send")
     def test_remember_app_opt_in_and_out(self, send):
         with TemporaryDirectory() as folder, patch("preferences.CONFIG", Path(folder) / "prefs"):
-            base = {"tone": "Concise", "note": "Be kind", "emojis": "2"}
+            base = {"tone": "Concise", "note": "Be kind", "emojis": "Moderate"}
             preferences.save({"style": base})
             self.worker.command('start 81 {"appId":"chat.desktop","text":"private"}')
             self.assertNotIn("remember", send.call_args.kwargs["appearance"])
@@ -131,7 +146,7 @@ class WorkerTests(unittest.TestCase):
     @patch("worker.send")
     def test_remember_only_identified_chrome_sites(self, send):
         with TemporaryDirectory() as folder, patch("preferences.CONFIG", Path(folder) / "prefs"):
-            chrome = {"tone": "Concise", "note": "Short sentences", "emojis": "1"}
+            chrome = {"tone": "Concise", "note": "Short sentences", "emojis": "Light"}
             preferences.save({"remember_tones": True, "app_styles": {"google-chrome.desktop": chrome}})
             for ident, (host, choice, expected) in enumerate([
                     ("mail.google.com", "Formal", "Concise"),
@@ -173,8 +188,8 @@ class WorkerTests(unittest.TestCase):
         with TemporaryDirectory() as folder, patch("preferences.CONFIG", Path(folder) / "prefs"):
             preferences.save({"remember_tones": True, "app_styles": {"chat.desktop": {"tone": "Formal"}}})
             original = preferences.load()
-            preferences.remember_tone("chat.desktop", "", "Personal")
-            preferences.remember_tone("music.desktop", "", "Casual")
+            preferences.remember_choice("chat.desktop", "", "tone", "Personal")
+            preferences.remember_choice("music.desktop", "", "tone", "Casual")
             edited = dict(original["app_styles"]["chat.desktop"], note="No greetings")
             settings = preferences.update(original, app_styles={"chat.desktop": edited})
             self.assertEqual(settings["app_styles"]["chat.desktop"], dict(edited, tone="Personal"))
@@ -184,7 +199,7 @@ class WorkerTests(unittest.TestCase):
     @patch("worker.engine.process", return_value=("Hello", "Hello", None))
     @patch("worker.send", return_value=False)
     def test_tone_change_is_scoped_to_recording(self, send, process, lookup):
-        rule = {"tone": "Formal", "note": "No exclamations", "emojis": "1"}
+        rule = {"tone": "Formal", "note": "No exclamations", "emojis": "Light"}
         settings = {"clean": True, "auto": False, "words": "", "site_styles": {"mail.google.com": rule}}
         with patch("worker.preferences.load", return_value=settings):
             for ident, tone in [(71, "As spoken"), (72, "Formal")]:

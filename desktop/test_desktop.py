@@ -48,6 +48,15 @@ class SpeechTests(unittest.TestCase):
             rec.capture(b"\x00\x08" * 44100, 44100, None, None)
             self.assertFalse(rec.stop(True))
 
+    def test_local_segment_spacing(self):
+        rec = Mock(pcm=bytes(32000), live=None)
+        worker = speech.Transcriber()
+        worker.model = Mock()
+        worker.model.transcribe.return_value = [
+            Mock(text=" The dog."), Mock(text="Please "), Mock(text=" "), Mock(text=" come here.")
+        ]
+        self.assertEqual(worker.run(rec), ("The dog. Please come here.", "On device"))
+
     def test_live_fallback(self):
         rec = Mock(pcm=bytes(32000))
         rec.live.dictate.side_effect = speech.gemini_live.LiveError("Offline.")
@@ -71,6 +80,29 @@ class WindowTests(unittest.TestCase):
         self.native = self.enterContext(patch.object(app.native, "register")).return_value
         self.window = app.Cadence()
         self.addCleanup(self.window.shutdown)
+
+    def test_shortcut_change_conflict_and_disable(self):
+        self.window.select_key("Ctrl+Shift+D")
+        self.window.change_key()
+        self.assertEqual(self.window.settings.value("hotkey"), "Ctrl+Shift+D")
+        self.native.bind.return_value = False
+        self.window.select_key("F7")
+        self.window.change_key()
+        self.assertEqual(self.window.active_key, "Ctrl+Shift+D")
+        self.assertIn("unavailable", self.window.hint.text())
+        self.native.bind.return_value = True
+        self.window.select_key("Off")
+        self.window.change_key()
+        self.assertEqual(self.window.settings.value("hotkey"), "Off")
+
+    def test_no_restart_mid_turn_or_draft(self):
+        self.window.busy = True
+        self.window.apply_when_idle()
+        self.assertFalse(self.window.relaunch)
+        self.window.busy = False
+        self.window.draft.setPlainText("Unsaved")
+        self.window.apply_when_idle()
+        self.assertFalse(self.window.relaunch)
 
     def test_default_and_overlay(self):
         self.assertEqual(self.window.provider.currentIndex(), 0)

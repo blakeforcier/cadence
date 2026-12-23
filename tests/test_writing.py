@@ -10,24 +10,42 @@ import writing
 
 
 class WritingTests(unittest.TestCase):
+    def test_legacy_counts_and_levels(self):
+        for count, expected in enumerate(("Light", "Moderate", "Moderate", "Expressive", "Expressive"), 1):
+            self.assertEqual(writing.normalize({"emojis": str(count)})["emojis"], expected)
+            self.assertEqual(writing.normalize({"emojis": expected})["emojis"], expected)
+        self.assertEqual(writing.normalize({"emojis": []})["emojis"], "As spoken")
+
+    def test_levels_are_contextual_and_do_not_pad(self):
+        self.assertEqual(writing.apply_emojis("Hello!", "Light"), "Hello! 👋")
+        self.assertEqual(writing.apply_emojis("Coffee?", "Light"), "Coffee?")
+        self.assertEqual(writing.apply_emojis("Coffee?", "Moderate"), "Coffee? ☕")
+        self.assertEqual(writing.apply_emojis("Congrats!", "Expressive"), "Congrats! 🎉🥳")
+        self.assertEqual(writing.apply_emojis("Congrats! 🎊", "Expressive"), "Congrats! 🎊")
+        self.assertEqual(writing.apply_emojis("Thanks for the photos.", "As spoken"), "Thanks for the photos.")
+        self.assertEqual(writing.apply_emojis("Sorry for your loss.", "Expressive"), "Sorry for your loss.")
+        self.assertEqual(writing.apply_emojis("Page 3.", "Moderate"), "Page 3.")
+        long = "word " * 50 + "👋😊☕"
+        self.assertEqual(writing.apply_emojis(long, "Moderate"), long)
+
     def test_default_and_app_preferences_round_trip(self):
         with TemporaryDirectory() as folder, patch("preferences.CONFIG", Path(folder) / "prefs"):
             self.assertEqual(writing.guidance(writing.resolve(preferences.load())), "")
             preferences.save({"style": {"tone": "Formal"}, "app_styles": {
-                "chat.desktop": {"tone": "Personal", "emojis": "2", "note": "Be upbeat."},
+                "chat.desktop": {"tone": "Personal", "emojis": "Moderate", "note": "Be upbeat."},
                 "gone.desktop": {"tone": [], "emojis": "40", "note": False}}})
             saved = preferences.load()
             self.assertEqual(writing.resolve(saved, "other.desktop")["tone"], "Formal")
-            self.assertEqual(writing.resolve(saved, "chat.desktop")["emojis"], "2")
+            self.assertEqual(writing.resolve(saved, "chat.desktop")["emojis"], "Moderate")
             self.assertEqual(writing.resolve(saved, "gone.desktop"), writing.normalize(None))
 
     def test_limits_count_whole_graphemes(self):
         text = "Friday #2 👨‍👩‍👧‍👦👍🏽🇪🇸💚 2️⃣!"
-        self.assertEqual(writing.limit_emojis(text, "2"), "Friday #2 👨‍👩‍👧‍👦👍🏽!")
-        self.assertEqual(writing.limit_emojis(text, "None"), "Friday #2!")
-        self.assertEqual(writing.limit_emojis(text, "As spoken"), text)
-        self.assertEqual(writing.limit_emojis("Thanks ❤☺!", "None"), "Thanks!")
-        self.assertEqual(writing.limit_emojis("© 2026 ❤️ thanks!", "None"), "© 2026 thanks!")
+        self.assertEqual(writing.apply_emojis(text, "Moderate"), "Friday #2 👨‍👩‍👧‍👦👍🏽!")
+        self.assertEqual(writing.apply_emojis(text, "None"), "Friday #2!")
+        self.assertEqual(writing.apply_emojis(text, "As spoken"), text)
+        self.assertEqual(writing.apply_emojis("Thanks ❤☺!", "None"), "Thanks!")
+        self.assertEqual(writing.apply_emojis("© 2026 ❤️ thanks!", "None"), "© 2026 thanks!")
 
     def test_live_keeps_original_and_uses_local_style(self):
         live = Mock()

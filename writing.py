@@ -1,4 +1,5 @@
 """Local writing preferences. Application IDs never enter the model prompt."""
+import re
 from gi.repository import GLib
 
 EDITOR_ID = "io.github.cadence.Dictation.desktop"
@@ -10,13 +11,21 @@ TONES = {
     "Personal": "Sound warm, genuine and conversational, like a message to a close friend. Keep my voice.",
     "Concise": "Be brief and direct. Cut repetition without losing any details.",
 }
-EMOJIS = ("As spoken", "None", "1", "2", "3", "4", "5")
+EMOJI_GUIDES = {
+    "Light": "Use emoji sparingly, mainly for greetings, thanks or clear emotion.",
+    "Moderate": "Add natural, relevant emoji to friendly messages. Leave neutral details plain.",
+    "Expressive": "Use playful, varied emoji throughout the message where they fit the meaning.",
+}
+EMOJIS = ("As spoken", "None", *EMOJI_GUIDES)
+_LEGACY = {"1": "Light", "2": "Moderate", "3": "Moderate", "4": "Expressive", "5": "Expressive"}
 NOTE_LIMIT = 300
 
 
 def normalize(value):
     value = value if isinstance(value, dict) else {}
     tone, emojis, note = (value.get(k) for k in ("tone", "emojis", "note"))
+    if isinstance(emojis, str):
+        emojis = _LEGACY.get(emojis, emojis)
     return {"tone": tone if tone in tuple(TONES) else "As spoken",
             "emojis": emojis if emojis in EMOJIS else "As spoken",
             "note": note[:NOTE_LIMIT] if isinstance(note, str) else ""}
@@ -40,14 +49,15 @@ def guidance(style):
     tone = TONES[style["tone"]]
     note = style["note"].strip()
     emojis = style["emojis"]
-    if not (tone or note or emojis.isdigit()):
+    if not (tone or note or emojis in EMOJI_GUIDES):
         return ""
     instructions = [tone or "Keep the speaker's original tone and wording wherever possible."]
     if note:
         instructions.append("Personal writing preference: " + note)
-    if emojis.isdigit():
-        instructions.append(f"Include {emojis} relevant emoji symbols that fit the message. "
-                            "Keep the words. Do not describe the emoji.")
+    if emojis in EMOJI_GUIDES:
+        instructions.append(f"Emoji level: {emojis}. {EMOJI_GUIDES[emojis]} "
+                            "Fit the length and tone. Use actual symbols, never descriptions or "
+                            "shortcodes. Keep the words. Avoid emoji for serious or sensitive messages.")
     elif emojis == "None":
         instructions.append("Use no emoji.")
     else:
@@ -64,10 +74,7 @@ _EMOJI = GLib.Regex.new(
     r"|[❤♥☺☹☀☁✈✌☝✍❣])\X)", 0, 0)
 
 
-def limit_emojis(text, choice):
-    if choice == "As spoken":
-        return text
-    limit = 0 if choice == "None" else int(choice)
+def _limit_emojis(text, limit):
     parts = _EMOJI.split(text, 0)
     # Capturing split alternates plain text and entire emoji clusters.
     result = "".join(parts[:2 * limit + 1])
@@ -76,3 +83,41 @@ def limit_emojis(text, choice):
             result = result.rstrip(" ")
         result += tail
     return result.strip()
+
+
+# If the editor skipped emoji, use a matching cue instead of generic padding.
+_SOCIAL = (
+    (r"\b(birthday|congratulations|congrats|celebrate|celebrating)\b", "🎉🥳"),
+    (r"\b(thanks|thank|appreciate|grateful)\b", "🙏😊"),
+    (r"\b(love|miss you|sweetheart)\b", "❤️🥰"),
+    (r"\b(excited|amazing|awesome|fantastic|great news)\b", "🙌✨"),
+    (r"\b(hi|hey|hello|bye)\b", "👋😊"),
+)
+_TOPICS = (
+    (r"\b(coffee|café)\b", "☕"),
+    (r"\b(photos?|pictures?|camera)\b", "📸"),
+    (r"\b(meet|meeting|calendar|tomorrow|schedule)\b", "📅"),
+)
+_SERIOUS = re.compile(r"\b(sorry|condolences|grief|loss|funeral|hospital|sick|passed away|died|death)\b", re.I)
+
+
+def apply_emojis(text, level):
+    if level == "As spoken":
+        return text
+    if level == "None":
+        return _limit_emojis(text, 0)
+    # Limit density rather than requiring a quota. Only fill in when the model
+    # supplied no emoji at all and the message has a recognizable cue.
+    words = len(text.split())
+    ceiling = {"Light": 1 + words // 50, "Moderate": 2 + words // 25,
+               "Expressive": 3 + words // 12}[level]
+    if _EMOJI.match(text, 0)[0]:
+        return _limit_emojis(text, ceiling)
+    if not text.strip() or _SERIOUS.search(text):
+        return text
+    cues = _SOCIAL if level == "Light" else _SOCIAL + _TOPICS
+    for pattern, symbols in cues:
+        if re.search(pattern, text, re.I):
+            extra = symbols if level == "Expressive" else _limit_emojis(symbols, 1)
+            return text.rstrip() + " " + extra
+    return text

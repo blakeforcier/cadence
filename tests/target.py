@@ -54,9 +54,21 @@ if live_update:
 elif os.getenv("CADENCE_TEST_TONE"):
     import preferences
     assert preferences.load()["app_styles"]["org.cadence.TestTarget.desktop"] == {
-        "tone": "Personal", "emojis": "None", "note": ""}
+        "tone": "Personal", "emojis": "Moderate", "note": ""}
 elif os.getenv("CADENCE_TEST_LIVE"):
     assert text == "Wikipedia live test", repr(text)
+    from gi.repository import GdkPixbuf
+
+    def greens(name):
+        frame = GdkPixbuf.Pixbuf.new_from_file(str(Path.home() / (name + ".png")))
+        pixels = frame.get_pixels()
+        # Sample inside the glow, beyond the two-pixel recording line.
+        return [pixels[y * frame.get_rowstride() + x * frame.get_n_channels() + 1]
+                for x, y in [(4, 360), (1275, 360), (280, 4), (280, 715)]]
+
+    idle, speaking = greens("idle"), greens("speaking")
+    assert all(b > a + 8 for a, b in zip(idle, speaking)), (idle, speaking)
+    print("Cadence voice glow verified on all four edges")
 elif os.getenv("CADENCE_TEST_GEMINI"):
     assert text == "Wikipedia cloud test"
 print("Wayland test passed", text, flush=True)
