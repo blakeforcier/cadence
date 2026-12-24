@@ -184,6 +184,8 @@ class Transcriber:
                                       editor=recording.editor if recording else None)
         except engine.EngineError as exc:
             text = writing.apply_emojis(text, style["emojis"])
+            if options.get("on_review"):
+                options["on_review"](str(exc))
             status = f"{status} · {exc}"
         if not text:
             raise engine.EngineError("The writing style left no text.")

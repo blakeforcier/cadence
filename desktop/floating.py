@@ -413,6 +413,12 @@ class Review(Float):
     """A pending result stays visible without taking the destination's focus."""
     def __init__(self, owner):
         super().__init__()
+        self.reason = QLabel()
+        self.reason.setFixedWidth(405)
+        self.reason.setTextFormat(Qt.PlainText)
+        self.reason.setWordWrap(True)
+        self.reason.setStyleSheet("color:#98edbb;")
+        self.panel(self.reason)
         self.text = QLabel()
         self.text.setFixedWidth(405)
         self.text.setTextFormat(Qt.PlainText)
@@ -424,7 +430,8 @@ class Review(Float):
                    self.raw, action("Editor", lambda: owner.review_action("editor")),
                    action("Discard", lambda: owner.review_action("discard")))
 
-    def start(self, monitor, text, raw):
+    def start(self, monitor, text, raw, reason):
+        self.reason.setText(reason)
         self.text.setText(text[:170] + ("…" if len(text) > 170 else ""))
         self.raw.setVisible(raw != text)
         self.insert.setEnabled(True)

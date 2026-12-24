@@ -168,8 +168,11 @@ class Windows(QAbstractNativeEventFilter):
             return True
         return False
 
+    def modifiers_down(self):
+        return any(self.api.GetAsyncKeyState(k) & 0x8000 for k in (16, 17, 18, 91, 92))
+
     def select_previous(self, count):
-        if any(self.api.GetAsyncKeyState(k) & 0x8000 for k in (16, 17, 18, 91, 92)):
+        if self.modifiers_down():
             return False
         self.api.keybd_event(16, 0, 0, 0)
         for _ in range(count):
@@ -203,7 +206,7 @@ class Windows(QAbstractNativeEventFilter):
             return pid.value, hwnd
 
     def paste(self):
-        if any(self.api.GetAsyncKeyState(k) & 0x8000 for k in (16, 17, 18, 91, 92)):
+        if self.modifiers_down():
             return False
         for key, flags in ((17, 0), (86, 0), (86, 2), (17, 2)):
             self.api.keybd_event(key, 0, flags, 0)

@@ -74,7 +74,7 @@ Give Gmail a professional tone and keep Messages casual. Choose the color of the
 1. Put the cursor in a text field. Hold **F10**, speak, then release. For hands-free recording, tap **F10** once to start and again to finish.
 2. The pill shows the destination app icon when available, the speech provider, tone and timer. A thin green line marks the active display while recording. The edges and the timer pill brighten gently as you speak and fade during pauses. The animation follows microphone volume without changing the recorded audio. Click ✓ to finish or × to cancel. After you finish, **Finalizing…** means Cadence is waiting for the transcript. **Styling…** means the local writing model is rewriting it. Red signals an error. **Esc** cancels while recording. Clips shorter than half a second are discarded.
 3. Stay in the original window for automatic insertion. Review what was inserted and send it yourself. You can start another recording while the previous one is processing. Cadence processes recordings in order.
-4. If you switch windows, a review card offers **Insert**, **Copy**, or **Discard**. Insert refocuses the original window. Multiline text and incomplete cleanup also go to review.
+4. Multiline prompts insert automatically when Cadence can verify the original text field. For multiline prompts in terminals or unverified fields, window changes, or incomplete cleanup, a review card explains why insertion paused. Choose **Insert** to refocus the original window when available, **Copy**, or **Discard**.
 
 ## Ubuntu top bar
 
@@ -169,7 +169,7 @@ This option submits audio directly to the [Gemini audio API](https://ai.google.d
 
 Antigravity and Gemini API mode send finished WAV recordings, preferred spellings, language preference and transcription instructions. With cleanup enabled, Cadence requests a literal transcript and a polished version. In those two modes, press **Esc** during recording to discard a clip before upload. Gemini Live sends 16 kHz PCM while recording, plus the language, cleanup mode and preferred spellings.
 
-Voice edits send the spoken instruction for transcription. The draft and selected text stay on the computer, where Qwen applies the edit. Text-only buttons run locally. If the sign-in, key, connection or request fails, Cadence tries local models and shows a warning. F10 shows the fallback text for review. Cadence never retries a failed request through the other cloud provider. Changing providers while an F10 recording is queued causes it to be processed locally if the new selection differs when processing begins.
+Voice edits send the spoken instruction for transcription. The draft and selected text stay on the computer, where Qwen applies the edit. Text-only buttons run locally. If the sign-in, key, connection or request fails, Cadence tries local models. F10 shows a separate notice and uses the usual insertion checks for successful local results. Cadence never retries a failed request through the other cloud provider. Changing providers while an F10 recording is queued causes it to be processed locally if the new selection differs when processing begins.
 
 ## Edit a draft
 

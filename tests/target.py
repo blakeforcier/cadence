@@ -71,7 +71,8 @@ elif os.getenv("CADENCE_TEST_TONE"):
     assert preferences.load()["app_styles"]["org.cadence.TestTarget.desktop"] == {
         "tone": "Personal", "emojis": "Moderate", "note": ""}
 elif os.getenv("CADENCE_TEST_LIVE"):
-    assert text == "Wikipedia live test", repr(text)
+    expected = "Wikipedia local test\nSecond paragraph." if os.getenv("CADENCE_TEST_FALLBACK") else "Wikipedia live test"
+    assert text == expected, repr(text)
     from gi.repository import GdkPixbuf
 
     def greens(name):

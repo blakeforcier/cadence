@@ -288,24 +288,29 @@ class WorkerTests(unittest.TestCase):
             self.assertNotIn("mail.google.com", str(send.call_args))
             self.worker.command("cancel 61")
 
-    @patch("worker.websites.lookup", side_effect=["mail.google.com", "messages.google.com"])
+    @patch("worker.websites.lookup")
     @patch("worker.preferences.load", return_value={
         "provider": "local", "auto": False, "clean": True, "words": "",
         "site_styles": {"mail.google.com": {"tone": "Formal"}}})
     @patch("worker.engine.process", return_value=("Hello", "Hello", None))
     @patch("worker.send", return_value=False)
     def test_website_change_requires_review(self, send, process, prefs, lookup):
-        self.worker.command('start 38 {"appId":"google-chrome.desktop","pid":123}')
-        self.worker.recorder.pcm.extend(bytes(engine.RATE))
-        self.worker.command("stop 38")
-        self.worker.jobs.join()
-        ctx = GLib.MainContext.default()
-        while ctx.pending():
-            ctx.iteration(False)
-        self.assertEqual(process.call_args.kwargs["style"]["tone"], "Formal")
-        self.assertNotIn("mail.google.com", str(process.call_args))
-        self.assertIn("Website changed", send.call_args.kwargs["warning"])
-        self.assertEqual(lookup.call_count, 2)
+        for ident, reads, review in ((38, ["messages.google.com"], True),
+                                     (39, ["", "mail.google.com"], False),
+                                     (40, ["", ""], True)):
+            lookup.reset_mock()
+            lookup.side_effect = ["mail.google.com", *reads]
+            self.worker.command('start %d {"appId":"google-chrome.desktop","pid":123}' % ident)
+            self.worker.recorder.pcm.extend(bytes(engine.RATE))
+            self.worker.command(f"stop {ident}")
+            self.worker.jobs.join()
+            ctx = GLib.MainContext.default()
+            while ctx.pending():
+                ctx.iteration(False)
+            self.assertEqual(process.call_args.kwargs["style"]["tone"], "Formal")
+            self.assertNotIn("mail.google.com", str(process.call_args))
+            self.assertEqual("Website changed" in (send.call_args.kwargs["warning"] or ""), review)
+            self.assertEqual(lookup.call_count, len(reads) + 1)
 
     @patch("worker.websites.lookup")
     @patch("worker.send")

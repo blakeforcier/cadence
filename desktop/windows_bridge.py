@@ -178,6 +178,19 @@ def _chrome(com, ui, hwnd):
     return ""
 
 
+def _belongs_to_window(com, ui, focus, hwnd):
+    # Chromium may expose an editor owned by a child renderer process.
+    # Only accept it if its UIA ancestors reach the exact foreground window.
+    root = com.get(ui, 6, P(hwnd))
+    walker = com.get(ui, 16)
+    node = focus
+    for _ in range(48):
+        node = com.get(walker, 3, node)
+        if com.get(ui, 3, node, root, kind=I):
+            return True
+    return False
+
+
 def context(target, sites=False, selection=False):
     """Return only foreground metadata and an explicitly requested selection."""
     result = dict(app="", host="", password=False, selected="", field="")
@@ -194,13 +207,26 @@ def context(target, sites=False, selection=False):
             _check(ole.CoCreateInstance(ref(cls), None, 1, ref(iid), ref(ui)))
             com.own(ui)
             focus = com.get(ui, 8)
-            if com.get(focus, 20, kind=I) != pid or not _foreground(pid, hwnd):
+            if com.get(focus, 20, kind=I) != pid:
+                try:
+                    if not _belongs_to_window(com, ui, focus, hwnd):
+                        return empty
+                except OSError:
+                    return empty
+            if not _foreground(pid, hwnd):
                 return empty
             result["password"] = bool(com.get(focus, 35, kind=I))
             try:
                 result["field"] = _runtime_id(focus)
             except OSError:
                 pass
+            # UIA Edit controls include browser text areas. A document or
+            # terminal pane alone is not proof of an editable destination.
+            if result["field"] and not result["password"]:
+                try:
+                    result["text_field"] = com.get(focus, 21, kind=I) == 50004
+                except OSError:
+                    pass
             if selection and not result["password"]:
                 try:
                     result["selected"] = _selected(com, focus)

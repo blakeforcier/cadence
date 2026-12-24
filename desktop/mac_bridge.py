@@ -168,6 +168,7 @@ def context(target, sites=False, selection=False):
                 if ('AXSecureTextField' in (role, sub)
                         or ax.attr(obj, 'AXProtectedContent', True)):
                     result['password'] = True
+                result['text_field'] = role == 'AXTextArea' and not result['password']
                 if selection and role and not result['password']:
                     if _secure():
                         result['password'] = True

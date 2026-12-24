@@ -706,10 +706,70 @@ class WindowTests(unittest.TestCase):
         self.native.paste.assert_not_called()
         self.assertEqual(self.window.draft.toPlainText(), "Example")
 
+    def test_verified_multiline_fallback(self):
+        w = self.window
+        self.native.target.return_value = w.destination = (400, 111)
+        text = "First paragraph.\nSecond paragraph."
+        for app_id in ("chrome.exe", "com.apple.TextEdit"):
+            w.info = dict(app=app_id, field="4", text_field=True)
+            with patch.object(integration, "context", return_value=dict(w.info)), \
+                    patch.object(app.QApplication, "clipboard") as cb:
+                cb.return_value.mimeData.return_value = None
+                cb.return_value.text.return_value = text.replace("\n", "\r\n") if app_id == "chrome.exe" else text
+                w.result(text, "Google authorization failed. Used on-device transcription.")
+                cb.return_value.setText.assert_called_once_with(text)
+                self.assertFalse(w.review.isVisible())
+        self.assertEqual(self.native.paste.call_count, 2)
+
+    def test_paragraphs_review_terminal_or_unverified_destination(self):
+        w = self.window
+        self.native.target.return_value = w.destination = (400, 111)
+        for target in ("WindowsTerminal.exe", "com.apple.Terminal", "cmd.exe", "chrome.exe"):
+            w.info = dict(app=target, field="4", text_field=True)
+            with patch.object(integration, "context", return_value=dict(w.info, text_field=False)) as read:
+                w.result("First\nSecond", "On device")
+                self.assertIn("Multiple lines", w.review.reason.text())
+                if target != "chrome.exe":
+                    read.assert_not_called()
+                w.review_action("discard")
+        self.native.paste.assert_not_called()
+
+    def test_transient_context_retry_and_wrong_target(self):
+        before = dict(app="chrome.exe", host="example.org", field="a")
+        for missing in ({"unavailable": True}, dict(before, host=""), dict(before, field="")):
+            with patch.object(integration, "context", side_effect=[missing, before]) as read:
+                self.assertEqual(integration.recheck((400, 111), before, True), before)
+                self.assertEqual(read.call_count, 2)
+        for change in ({"password":True}, {"host":"other.test"}, {"field":"b"}, {"selected":"other"}):
+            with patch.object(integration, "context", return_value=dict(before, **change)) as read:
+                self.assertFalse(integration.matches(before, integration.recheck((400, 111), before, True)))
+                self.assertEqual(read.call_count, 1)
+
+    def test_avoid_pasting_stale_clipboard(self):
+        w = self.window
+        self.native.target.return_value = w.destination = (400, 111)
+        w.info = dict(app="chrome.exe", field="4")
+        with patch.object(integration, "context", return_value=w.info), \
+                patch.object(app.QApplication, "clipboard") as cb:
+            cb.return_value.mimeData.return_value = None
+            cb.return_value.text.return_value = "old clipboard"
+            w.result("new text", "On device")
+            self.assertIn("clipboard", w.review.reason.text())
+            self.native.paste.assert_not_called()
+
+    def test_cleanup_error_still_needs_review(self):
+        w = self.window
+        self.native.target.return_value = w.destination = (400, 111)
+        w.info = dict(field="4")
+        w.result("Example", "On device", "Cleanup failed")
+        self.assertEqual(w.review.reason.text(), "Cleanup failed")
+        self.native.paste.assert_not_called()
+
     def test_paste_same_destination(self):
         self.native.target.return_value = self.window.destination = (400, 111)
         with patch.object(app.QApplication, "clipboard") as clipboard:
             clipboard.return_value.mimeData.return_value = None
+            clipboard.return_value.text.side_effect = ["Example", "Example"]
             self.window.result("Example", "On device")
             clipboard.return_value.setText.assert_called_once_with("Example")
         self.native.paste.assert_called_once()

@@ -1,5 +1,6 @@
 """Private stdin/stdout link to GNOME Shell. A single consumer preserves order."""
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 import json
 from queue import Queue
 import sys
@@ -69,13 +70,17 @@ class Worker:
                     words=settings["words"], provider=provider, prepared=prepared,
                     style=style, fast_light=settings.get("fast_light", True), editor=editor,
                     on_style=lambda: GLib.idle_add(send, "styling", ident),
+                    on_fallback=lambda notice: GLib.idle_add(partial(send, "fallback", ident, message=notice)),
                     check_follow_up=bool(draft and not edit))
                 if draft and not edit and engine.follow_up(heard):
                     text = engine.voice_revision(draft, heard, settings["words"])
                     edit = True
                 # GNOME focus can stay on one window while Chrome changes sites.
-                if host and websites.lookup(context["pid"]) != host:
-                    warning = warning or "Website changed or unavailable. Check the destination before inserting."
+                if host:
+                    # A temporarily empty accessibility tree is common during page updates.
+                    current = websites.lookup(context["pid"]) or websites.lookup(context["pid"])
+                    if current != host:
+                        warning = "Website changed or unavailable. Check the destination before inserting."
                 GLib.idle_add(send_result, ident, text, heard, warning, edit)
             except engine.EngineError as exc:
                 GLib.idle_add(lambda i=ident, msg=str(exc): send("error", i, message=msg))

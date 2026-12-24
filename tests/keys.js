@@ -30,6 +30,8 @@
             later(3550, () => captureEdges('idle'));
         let captured = false;
         this._message = msg => {
+            if (GLib.getenv('CADENCE_TEST_FALLBACK') && msg.kind === 'fallback')
+                console.log('Cadence fallback notice verified');
             handle(msg);
             const glow = this._glow;
             if (GLib.getenv('CADENCE_TEST_TONE') && msg.kind === 'working' && glow.caption.text === 'Finalizing…')

@@ -71,6 +71,7 @@ Click the provider badge or open **Settings → Processing**. **On device** is t
 ## Platform limits
 
 - Automatic paste temporarily uses the clipboard and restores previous plain text by default. Clipboard history and third-party managers can retain it. Review results before sending. Moving focus or changing tabs during processing can prevent insertion. Disable automatic paste to keep results in the editor.
+- Multiline prompts paste automatically when Cadence verifies the same supported text field before and after dictation. Multiline prompts in recognized terminals and unverified fields still need review. The review card or editor explains why insertion paused.
 - Field matching, selections and Chrome detection depend on the app's accessibility support. Some editors, protected or elevated windows and older Windows controls expose limited information. Avoid sensitive fields. In-place replacements select and verify short single-line passages up to 512 UTF-16 units. A failed check may leave text highlighted.
 - Media pause uses Windows system media sessions. On Mac it supports already-authorized Music and Spotify instances only. Browser playback on Mac is unsupported. Apps without usable controls may keep playing. Windows checks session state periodically and may miss a quick manual playback change.
 - Settings stay on the current device. Save drafts before quitting. The previews lack publisher signing and Apple notarization. Code updates use a separate Ed25519 signature.

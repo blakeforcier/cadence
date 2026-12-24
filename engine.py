@@ -165,7 +165,8 @@ def apply_style(text, style, words="", *, local_cleanup=False, editor=None):
 
 
 def process(audio, mode, draft="", language="en", clean=True, words="", provider="local",
-            prepared=None, style=None, check_follow_up=False, fast_light=True, editor=None, on_style=None):
+            prepared=None, style=None, check_follow_up=False, fast_light=True, editor=None, on_style=None,
+            on_fallback=None):
     backend = {"gemini": gemini, "live": prepared,
                "antigravity": prepared or antigravity_acp}.get(provider)
     if backend:
@@ -177,6 +178,11 @@ def process(audio, mode, draft="", language="en", clean=True, words="", provider
                 editor.cancel()
             text, heard, warning = process(audio, mode, draft, language, clean, words, style=style,
                                            check_follow_up=check_follow_up, on_style=on_style)
+            # A successful transcription on another provider does not invalidate
+            # the destination. Keep any separate cleanup warning actionable.
+            if on_fallback:
+                on_fallback(f"{exc} Processed on device instead.")
+                return text, heard, warning
             return text, heard, f"{exc} {warning or 'Processed on device instead.'}"
         if not heard:
             raise EngineError("No speech detected. Check the microphone and try again.")

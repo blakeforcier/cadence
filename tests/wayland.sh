@@ -1,6 +1,7 @@
 #!/bin/bash
 # Exercise the production key binding and output in a separate headless GNOME.
 set -euo pipefail
+if [[ -n ${CADENCE_TEST_FALLBACK:-} ]]; then export CADENCE_TEST_LIVE=1; fi
 cd "$(dirname "$0")/.."
 root="$PWD"
 tmp=$(mktemp -d)
@@ -64,6 +65,12 @@ if os.getenv("CADENCE_TEST_LIVE") or os.getenv("CADENCE_TEST_TONE"):
                 raise TimeoutError()
             return json.dumps(self.messages.pop(0))
     gemini_live.connect = lambda *_: nullcontext(Simulated())
+    if os.getenv("CADENCE_TEST_FALLBACK"):
+        def offline(*args):
+            raise gemini_live.LiveError("Google authorization failed.")
+        gemini_live.LiveSession.dictate = offline
+        engine.transcribe = lambda *args: "Wikipedia local test"
+        engine.revise = lambda *args, **kwargs: "Wikipedia local test\nSecond paragraph."
     if os.getenv("CADENCE_TEST_TONE"):
         def rewrite(text, words, style_guide, *, editor=None):
             assert writing.TONES["Personal"] in style_guide
@@ -150,6 +157,9 @@ grep 'Wayland test passed' "$tmp/log"
 if [[ -n ${CADENCE_TEST_SITES:-} ]]; then
     grep 'Cadence recording tone verified Formal' "$tmp/log"
     grep 'Cadence recording tone verified Personal' "$tmp/log"
+fi
+if [[ -n ${CADENCE_TEST_FALLBACK:-} ]]; then
+    grep 'Cadence fallback notice verified' "$tmp/log"
 fi
 if [[ -n ${CADENCE_TEST_LIVE:-} ]]; then
     grep 'Cadence streaming preview verified' "$tmp/log"

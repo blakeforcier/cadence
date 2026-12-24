@@ -2,6 +2,7 @@
 from concurrent.futures import Future
 import json
 import sys
+import time
 from threading import Event, Thread
 import websites
 import writing
@@ -55,13 +56,46 @@ def snapshot(target, sites, selection=True):
     return result
 
 
-def matches(before, after):
-    if any(x.get("password") or x.get("unavailable") for x in (before, after)):
-        return False
-    for key in ("app", "host", "field"):
+def mismatch(before, after):
+    if before.get("password") or after.get("password"):
+        return "The destination is a protected field."
+    if before.get("unavailable") or after.get("unavailable"):
+        return "Cadence could not verify the original field."
+    for key, label in (("app", "app"), ("host", "website"), ("field", "text field")):
         if before.get(key) and before.get(key) != after.get(key):
-            return False
-    return before.get("selected", "") == after.get("selected", "")
+            return f"The original {label} changed or is unavailable."
+    if before.get("selected", "") != after.get("selected", ""):
+        return "The selection changed."
+    return ""
+
+
+def matches(before, after):
+    return not mismatch(before, after)
+
+
+def recheck(target, before, selection):
+    def read():
+        return context(target, bool(before.get("host")), selection)
+
+    current = read()
+    # Retry an incomplete accessibility response once, never a positive
+    # mismatch or protected field. Do not replay any paste or keystrokes.
+    keys = ("app", "host", "field")
+    if (not current.get("password") and before.get("field") and
+            any(before.get(k) and not current.get(k) for k in keys) and
+            not any(before.get(k) and current.get(k) and before[k] != current[k] for k in keys) and
+            before.get("selected", "") == current.get("selected", "")):
+        time.sleep(.05)
+        current = read()
+    return current
+
+
+def supports_paragraphs(info):
+    app = info.get("app", "").lower()
+    terminal = any(name in app for name in ("terminal", "iterm", "wezterm", "powershell",
+                   "cmd.exe", "pwsh.exe", "conhost", "mintty", "putty", "alacritty", "ghostty"))
+    return bool(app and not terminal and info.get("field") and info.get("text_field")
+                and not info.get("password") and not info.get("unavailable"))
 
 
 class Media:

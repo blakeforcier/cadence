@@ -114,6 +114,19 @@ class WritingTests(unittest.TestCase):
         self.assertEqual(run.call_count, 2)
         self.assertIn(b"formal", run.call_args.args[2])
 
+    def test_fallback_notification_keeps_review_only_for_incomplete_cleanup(self):
+        live = Mock()
+        live.dictate.side_effect = gemini_live.LiveError("Google authorization failed.")
+        notices = []
+        with patch("engine.transcribe", return_value="Local"), patch("engine.revise") as revise:
+            revise.return_value = "Local."
+            result = engine.process(b"", "quick", provider="live", prepared=live, on_fallback=notices.append)
+            self.assertEqual(result, ("Local.", "Local", None))
+            revise.side_effect = engine.EngineError("Cleanup failed.")
+            _, _, warning = engine.process(b"", "quick", provider="live", prepared=live, on_fallback=notices.append)
+            self.assertIn("Cleanup failed", warning)
+        self.assertEqual(notices, ["Google authorization failed. Processed on device instead."] * 2)
+
     def test_voice_edits_and_raw_mode_ignore_styles(self):
         style = {"tone": "Casual", "emojis": "3"}
         with patch("engine.transcribe", return_value="Change red to blue."), patch("engine.revise") as edit:

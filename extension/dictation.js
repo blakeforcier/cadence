@@ -268,6 +268,14 @@ export default class Dictation {
             Main.notify('Cadence', msg.message);
             return;
         }
+        if (msg.kind === 'fallback') {
+            const now = GLib.get_monotonic_time();
+            if (!this._lastFallback || now - this._lastFallback > 300000000) {
+                this._lastFallback = now;
+                Main.notify('Cadence · Local transcription', msg.message);
+            }
+            return;
+        }
         if (msg.kind === 'cloud') {
             job.provider = msg.provider;
             job.appearance = msg.appearance;
@@ -350,6 +358,7 @@ export default class Dictation {
             return;
         const job = this._deliveries.shift();
         if (job.moved || job.warning || !this._safe(job)) {
+            job.warning ||= 'Focus changed. Check the original window before inserting.';
             this._review(job);
             return;
         }
@@ -358,16 +367,24 @@ export default class Dictation {
 
     _insert(job) {
         if (!this._safe(job)) {
+            job.warning = 'The original window is no longer focused or the field is protected.';
             this._review(job);
             return;
         }
         const terminal = /terminal|kitty|alacritty|wezterm|ghostty|tilix|konsole|kgx|ptyxis/i
             .test(job.window.get_wm_class() ?? '');
-        if (!job.confirmed && /[\r\n]/.test(job.text)) {
+        const now = field();
+        // GTK text views may expose NORMAL with no MULTILINE hint. A native
+        // text commit supplies the entire string without generating Enter.
+        const im = Main.inputMethod;
+        const textField = im.content_purpose === Clutter.InputContentPurpose.NORMAL ||
+            (im.content_hints & Clutter.InputContentHintFlags.MULTILINE);
+        if (!job.confirmed && /[\r\n]/.test(job.text) &&
+            (terminal || !sameField(job.base, now) || !textField)) {
+            job.warning = 'Multiple lines. Cadence could not confirm the same editable field.';
             this._review(job);
             return;
         }
-        const now = field();
         const replacing = job.edit && job.prior;
         const selection = job.base?.selected;
         if ((replacing && !matches(job.prior)) ||
@@ -404,11 +421,14 @@ export default class Dictation {
         // Leave non-text clipboard data alone and never send Enter.
         const cb = St.Clipboard.get_default();
         const types = cb.get_mimetypes(CLIP) ?? [];
-        if (types.some(t => t.startsWith('image/') || t === 'text/uri-list') ||
-            global.get_pointer()[2] & (Clutter.ModifierType.CONTROL_MASK |
-                Clutter.ModifierType.ALT_MASK | Clutter.ModifierType.SUPER_MASK |
-                Clutter.ModifierType.SHIFT_MASK)) {
+        if (types.some(t => t.startsWith('image/') || t === 'text/uri-list')) {
+            job.warning = 'The clipboard contains an image or files. Copy the result to replace it.';
+            job.copyOnly = true;
             this._review(job);
+            return;
+        }
+        if (this._modifiersHeld()) {
+            this._waitForRelease(job);
             return;
         }
         this._inserting = job;
@@ -417,7 +437,13 @@ export default class Dictation {
                 return;
             if (!this._safe(job) || (old === null && types.length)) {
                 this._inserting = null;
+                job.warning = !this._safe(job) ? 'Focus changed before paste.' :
+                    'Cadence could not preserve your clipboard.';
                 this._review(job);
+                return;
+            }
+            if (this._modifiersHeld()) {
+                this._waitForRelease(job);
                 return;
             }
             cb.set_text(CLIP, job.text);
@@ -440,6 +466,32 @@ export default class Dictation {
                 });
                 return GLib.SOURCE_REMOVE;
             });
+        });
+    }
+
+    _modifiersHeld() {
+        const m = Clutter.ModifierType;
+        return global.get_pointer()[2] & (m.CONTROL_MASK | m.ALT_MASK | m.SUPER_MASK | m.SHIFT_MASK);
+    }
+
+    _waitForRelease(job) {
+        // Never replay a paste. Only defer before touching the clipboard.
+        this._inserting = job;
+        job.releaseDeadline ??= GLib.get_monotonic_time() + 400000;
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 25, () => {
+            if (this._inserting !== job)
+                return GLib.SOURCE_REMOVE;
+            if (this._safe(job) && this._modifiersHeld() &&
+                GLib.get_monotonic_time() < job.releaseDeadline)
+                return GLib.SOURCE_CONTINUE;
+            this._inserting = null;
+            if (this._modifiersHeld()) {
+                job.warning = 'Release the shortcut keys before inserting.';
+                this._review(job);
+            } else {
+                this._insert(job);
+            }
+            return GLib.SOURCE_REMOVE;
         });
     }
 
@@ -577,7 +629,8 @@ export default class Dictation {
         this._cards.push(job);
         if (this._card)
             return;
-        const monitor = Main.layoutManager.primaryMonitor;
+        const monitor = Main.layoutManager.monitors[job.window.get_monitor()] ??
+            Main.layoutManager.primaryMonitor;
         const card = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL,
             style_class: 'cadence-card', reactive: true});
         this._card = card;

@@ -348,13 +348,22 @@ class Turns:
             recent = last["current"] if last else ""
             if job.explicit and recent and not draft:
                 draft = recent
-            options = dict(job.turn_data, editing=bool(draft), on_style=lambda: self.styling.emit(job))
+            warnings = []
+            options = dict(job.turn_data, editing=bool(draft), on_style=lambda: self.styling.emit(job),
+                           on_review=warnings.append)
             style = writing.resolve(job.rules, info.get("app", ""), info.get("host", ""))
             style.update(job.override)
             text, raw, status, follow = self.model.process(rec, options, style, draft, recent)
+            # Fast transcription may finish before Windows sees the last
+            # modifier release. Wait in the worker, before rechecking focus.
+            if sys.platform == "win32" and job.external and self.native:
+                deadline = time.monotonic() + .4
+                while self.native.modifiers_down() is True and time.monotonic() < deadline:
+                    time.sleep(.02)
             replace = bool(recent and (follow or job.explicit) and not info.get("selected"))
             return dict(text=text, raw=text if draft or follow else raw, status=status,
-                        info=info, previous=recent if replace else "", edited=bool(draft or follow))
+                        info=info, previous=recent if replace else "", edited=bool(draft or follow),
+                        review=" ".join(warnings))
         except engine.EngineError as exc:
             return {"error": str(exc)}
         finally:
@@ -392,7 +401,7 @@ class Turns:
             return
         self.info, self.previous = data["info"], data["previous"]
         self.raw = data["raw"]
-        self.result(data["text"], data["status"])
+        self.result(data["text"], data["status"], data.get("review", ""))
 
     def lock(self, busy):
         self.busy = busy
@@ -407,7 +416,7 @@ class Turns:
         self.finish_action.setEnabled(bool(self.recording))
         self.cancel_action.setEnabled(bool(self.recording))
 
-    def result(self, text, status):
+    def result(self, text, status, review=""):
         self.overlay.hide()
         self.lock(False)
         self.status.setText(status)
@@ -425,18 +434,22 @@ class Turns:
         if self.destination and self.destination[0] != os.getpid():
             previous = getattr(self, "previous", "")
             if self.paste.isChecked():
-                if ("\n" not in text and " · " not in status
-                        and self.insert(text, self.info, previous)):
+                self.insert_reason = review
+                paragraphs = "\n" in text or "\r" in text
+                if not review and paragraphs and not integration.supports_paragraphs(self.info):
+                    self.insert_reason = "Multiple lines. Cadence could not verify an editable text field."
+                if not self.insert_reason and self.insert(text, self.info, previous):
                     self.after_insert(text, raw, previous)
                     return
                 if self.info and not self.info.get("unavailable"):
                     self.pending = dict(text=text, raw=raw, previous=previous,
                                         destination=self.destination, info=self.info)
-                    self.review.start(self.overlay.monitor, text, raw)
-                    self.status.setText("Review before inserting.")
+                    self.review.start(self.overlay.monitor, text, raw, self.insert_reason)
+                    self.status.setText(self.insert_reason)
                     return
             self.append_draft(text, raw)
-            self.status.setText("Review in Cadence. Copy the text when ready.")
+            self.status.setText("Cadence could not verify the original field. Copy your text here."
+                                if self.paste.isChecked() else "Automatic paste is off. Copy your text here.")
             self.present()
             return
         self.append_draft(text, raw, getattr(self, "editor_input", ""))
@@ -475,11 +488,11 @@ class Turns:
         if self.pending is not item:
             return
         self.info, self.destination = item["info"], item["destination"]
-        if self.insert(item["text"], self.info, item["previous"]):
+        if self.insert(item["text"], self.info, item["previous"], confirmed=True):
             self.review_action("dismiss")
             self.after_insert(item["text"], item["raw"], item["previous"])
         else:
-            self.review.text.setText("Could not verify the destination. Copy your text or open the editor.")
+            self.review.reason.setText(self.insert_reason)
             self.review.insert.setEnabled(True)
 
     def append_draft(self, text, raw, original=""):
@@ -503,20 +516,32 @@ class Turns:
         cursor.endEditBlock()
         self.draft.setTextCursor(cursor)
 
-    def insert(self, text, info, previous=""):
+    def insert(self, text, info, previous="", *, confirmed=False):
+        self.insert_reason = "The original window is no longer focused."
         if self.native.target() != self.destination or info.get("unavailable"):
             return False
         if info:
             if info.get("selected") and not info.get("field"):
+                self.insert_reason = "Cadence could not verify the selected text field."
                 return False
-            current = integration.context(self.destination, bool(info.get("host")), self.pref("selection"))
-            if not integration.matches(info, current) or self.native.target() != self.destination:
+            current = integration.recheck(self.destination, info, self.pref("selection"))
+            if self.native.target() != self.destination:
+                return False
+            reason = integration.mismatch(info, current)
+            if reason:
+                self.insert_reason = reason
+                return False
+            if (not confirmed and ("\n" in text or "\r" in text) and
+                    not (integration.supports_paragraphs(info) and integration.supports_paragraphs(current))):
+                self.insert_reason = "Multiple lines. Cadence could not verify an editable text field."
                 return False
         clipboard = QApplication.clipboard()
         old, mime = clipboard.text(), clipboard.mimeData()
         if text and self.pref("restore") and mime and (mime.hasImage() or mime.hasUrls()):
+            self.insert_reason = "The clipboard contains an image or files. Use Copy to replace it."
             return False
         if previous:
+            self.insert_reason = "Cadence could not verify the previous insertion."
             if not info.get("field") or "\n" in previous or len(previous.encode("utf-16-le")) > 1024:
                 return False
             if not self.native.select_previous(count_steps(previous)):
@@ -528,14 +553,22 @@ class Turns:
                 return False
         if not text:
             return self.native.erase() if previous else False
+        self.insert_reason = "Paste was blocked. Check focus, permissions and shortcut keys."
+        # Windows can return CRLF for a clipboard string supplied with LF.
+        def still_ours():
+            return clipboard.text().replace("\r\n", "\n") == text.replace("\r\n", "\n")
+
         clipboard.setText(text)
+        if not still_ours():
+            self.insert_reason = "The clipboard was busy. Try inserting again."
+            return False
         if self.native.target() != self.destination or not self.native.paste():
-            if self.pref("restore") and clipboard.text() == text:
+            if self.pref("restore") and still_ours():
                 clipboard.setText(old)
             return False
         if self.pref("restore") and old != text:
             def restore():
-                if clipboard.text() == text:
+                if still_ours():
                     clipboard.setText(old)
             QTimer.singleShot(650, restore)
         return True
