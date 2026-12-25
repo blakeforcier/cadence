@@ -131,7 +131,7 @@ class CaptureButton(QPushButton):
         self.setFocusPolicy(Qt.StrongFocus)
 
     def listen(self, active):
-        self.right_alt = False
+        self.side_key = None
         self.setText("Press keys…" if active else "Record keys")
         if active:
             self.setFocus()
@@ -141,19 +141,23 @@ class CaptureButton(QPushButton):
         super().focusOutEvent(event)
 
     def event(self, event):
-        if self.isChecked() and event.type() == QEvent.KeyRelease and self.right_alt:
+        if self.isChecked() and event.type() == QEvent.KeyRelease and self.side_key:
             if event.key() == Qt.Key_Alt and not event.isAutoRepeat():
+                key = self.side_key
                 self.setChecked(False)
-                self.captured.emit(hotkeys.RIGHT_ALT)
+                self.captured.emit(key)
                 return True
         if self.isChecked() and event.type() in (QEvent.ShortcutOverride, QEvent.KeyPress):
             event.accept()
             if event.type() == QEvent.ShortcutOverride or event.isAutoRepeat():
                 return True
-            self.right_alt = (sys.platform == "win32" and event.key() == Qt.Key_Alt
-                              and (event.nativeVirtualKey() == hotkeys.VK_RMENU
-                                   or event.nativeScanCode() == 0x138)
-                              and not (event.modifiers() & ~Qt.AltModifier))
+            self.side_key = None
+            if event.key() == Qt.Key_Alt and not (event.modifiers() & ~Qt.AltModifier):
+                if sys.platform == "win32" and (event.nativeVirtualKey() == hotkeys.VK_RMENU
+                                                 or event.nativeScanCode() == 0x138):
+                    self.side_key = hotkeys.RIGHT_ALT
+                elif sys.platform == "darwin" and event.nativeVirtualKey() == hotkeys.VK_RIGHT_OPTION:
+                    self.side_key = hotkeys.RIGHT_OPTION
             if event.key() in (Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta, Qt.Key_AltGr):
                 return True
             self.setChecked(False)
@@ -355,9 +359,12 @@ class Cadence(Turns, QWidget):
         self.region.currentTextChanged.connect(lambda value: self.settings.setValue("region", value))
         self.login = QPushButton()
         self.login.clicked.connect(self.authorize)
+        self.reconnect = QPushButton("Reconnect")
+        self.reconnect.clicked.connect(lambda: self.authorize(reconnect=True))
         auth.addWidget(self.project, 1)
         auth.addWidget(self.region)
         auth.addWidget(self.login)
+        auth.addWidget(self.reconnect)
         cloud.addLayout(auth)
         self.api = QWidget()
         api_layout = QVBoxLayout(self.api)
@@ -572,9 +579,9 @@ class Cadence(Turns, QWidget):
         self.settings.setValue("provider", mode)
         self.settings.setValue("live", mode == "live")
 
-    def authorize(self):
+    def authorize(self, *, reconnect=False):
         self.lock(True)
-        disconnect = gemini_live.ADC.is_file()
+        disconnect = not reconnect and gemini_live.ADC.is_file()
         self.status.setText("Signing out…" if disconnect else "Continue in your browser…")
 
         def work():
@@ -594,6 +601,7 @@ class Cadence(Turns, QWidget):
     def auth_done(self, message):
         self.lock(False)
         self.login.setText("Sign out" if gemini_live.ADC.is_file() else "Sign in")
+        self.reconnect.setVisible(gemini_live.ADC.is_file())
         self.status.setText(message)
 
     def present(self):

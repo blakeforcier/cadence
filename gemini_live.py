@@ -1,6 +1,7 @@
 """Direct Gemini Transcribe Live over Google Cloud's OAuth WebSocket API."""
 import base64
 from concurrent.futures import Future
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,7 @@ ADC = PROFILE / "application_default_credentials.json"
 MODEL = "gemini-transcribe-live-1"
 CHUNK = 2560  # 80 ms at 16 kHz, 16-bit mono
 SIGN_IN = "Sign in to Google Cloud in Cadence Settings → Processing."
+RECONNECT = "Google requires a new sign-in. Choose Reconnect in Cadence Settings → Processing."
 ACCESS = "Check the project ID, billing, aiplatform.googleapis.com and your project permissions."
 FAILED = "Gemini Live could not finish the stream."
 _token_lock = Lock()
@@ -31,6 +33,14 @@ _cached = None
 
 class LiveError(Exception):
     """Only safe messages reach the editor and GNOME."""
+
+
+class _RejectedToken(LiveError):
+    """An HTTP or setup response rejected the short-lived access token."""
+
+
+class _RefreshUnavailable(LiveError):
+    """A transient CLI failure, without evidence the authorization expired."""
 
 
 def cloud_command():
@@ -65,7 +75,7 @@ def gcloud(action, *args, stop=None):
     cmd = [*cloud_command(), "auth", "application-default", action, "--quiet", *args]
     try:
         with subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE if action == "print-access-token" else subprocess.DEVNULL,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as proc:
             deadline = time.monotonic() + (240 if action == "login" else 15)
             while True:
@@ -74,12 +84,19 @@ def gcloud(action, *args, stop=None):
                     proc.communicate()
                     raise LiveError("Google authorization canceled or timed out.")
                 try:
-                    output, _ = proc.communicate(timeout=.25)
+                    output, error = proc.communicate(timeout=.25)
                     break
                 except subprocess.TimeoutExpired:
                     continue
             if proc.returncode:
-                raise LiveError("Google authorization failed. Check your connection and sign in again.")
+                if action == "print-access-token":
+                    # Never surface raw CLI output or account details.
+                    if any(code in error.lower() for code in
+                           (b"invalid_grant", b"invalid_rapt", b"reauthentication is needed",
+                            b"expired or revoked", b"invalid refresh token")):
+                        raise LiveError(RECONNECT)
+                    raise _RefreshUnavailable("Google could not refresh access. Cadence will retry next time.")
+                raise LiveError("Google authorization failed. Check your connection and try again.")
             return output.decode().strip()
     except FileNotFoundError:
         raise LiveError("Install Gemini Live support with install-live.sh.") from None
@@ -92,13 +109,19 @@ def authorize(stop):
            stop=stop)
     if not ADC.is_file():
         raise LiveError(SIGN_IN)
+    _clear_token()
 
 
 def disconnect():
-    global _cached
     if ADC.is_file():
         gcloud("revoke")
-    _cached = None
+    _clear_token()
+
+
+def _clear_token():
+    global _cached
+    with _token_lock:
+        _cached = None
 
 
 def token():
@@ -108,12 +131,18 @@ def token():
             stamp = ADC.stat().st_mtime_ns
         except OSError:
             raise LiveError(SIGN_IN) from None
-        if _cached and _cached[0] == stamp and _cached[1] > time.monotonic():
+        # Monotonic time can stop during suspend while Google's clock keeps ticking.
+        if (_cached and _cached[0] == stamp and _cached[1] > time.monotonic()
+                and _cached[3] > time.time()):
             return _cached[2]
-        value = gcloud("print-access-token")
+        try:
+            value = gcloud("print-access-token")
+        except _RefreshUnavailable:
+            time.sleep(.4)
+            value = gcloud("print-access-token")
         if not value or any(c.isspace() for c in value):
             raise LiveError(SIGN_IN)
-        _cached = stamp, time.monotonic() + 2700, value
+        _cached = stamp, time.monotonic() + 2700, value, time.time() + 2700
         return value
 
 
@@ -162,7 +191,9 @@ def connect(project, region):
         return open_socket(url, **options, additional_headers=headers, open_timeout=10, close_timeout=1,
                            compression=None, max_size=1024 * 1024)
     except InvalidStatus as exc:
-        raise LiveError(SIGN_IN if exc.response.status_code == 401 else ACCESS) from None
+        if exc.response.status_code == 401:
+            raise _RejectedToken(RECONNECT) from None
+        raise LiveError(ACCESS) from None
 
 
 def receive(ws, timeout):
@@ -171,7 +202,9 @@ def receive(ws, timeout):
         code = event["error"].get("code")
         if code == 429:
             raise LiveError("Gemini Live quota reached.")
-        raise LiveError(SIGN_IN if code == 401 else ACCESS)
+        if code == 401 or event["error"].get("status") == "UNAUTHENTICATED":
+            raise _RejectedToken(RECONNECT)
+        raise LiveError(ACCESS)
     return event
 
 
@@ -181,12 +214,33 @@ def handshake(ws, config):
         raise LiveError(ACCESS)
 
 
+@contextmanager
+def ready_socket(project, region, config, allowed=None):
+    # Refresh once before the first audio frame. Never replay a recording.
+    for attempt in range(2):
+        ready = False
+        try:
+            if allowed and not allowed():
+                raise LiveError("Gemini Live canceled.")
+            with connect(project, region) as ws:
+                if allowed and not allowed():
+                    raise LiveError("Gemini Live canceled.")
+                handshake(ws, config)
+                ready = True
+                yield ws
+                return
+        except _RejectedToken:
+            _clear_token()
+            if ready or attempt:
+                raise
+
+
 def verify(project, region):
     # No microphone, vocabulary or draft is needed for an authorization check.
     config = setup(project, region, True, False, "")
     try:
-        with connect(project, region) as ws:
-            handshake(ws, config)
+        with ready_socket(project, region, config):
+            pass
     except LiveError:
         raise
     except Exception:
@@ -238,10 +292,8 @@ class LiveSession:
     def _run(self):
         try:
             config = setup(self.project, self.region, self.smart, self.auto, self.words)
-            with connect(self.project, self.region) as ws:
-                if self.canceled.is_set() or not self._selected():
-                    raise LiveError("Gemini Live canceled.")
-                handshake(ws, config)
+            with ready_socket(self.project, self.region, config,
+                              lambda: not self.canceled.is_set() and self._selected()) as ws:
                 self.result.set_result(self._stream(ws))
         except Exception as exc:
             if not self.result.done():

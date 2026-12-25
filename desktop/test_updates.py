@@ -101,6 +101,17 @@ assert Path(editor_server.__file__).parent == Path(sys.argv[3])
 
 
 class KeyTests(unittest.TestCase):
+    def test_mac_right_option(self):
+        self.assertIn("Right Option", hotkeys.choices("darwin"))
+        self.assertEqual(hotkeys.mac("RightOption"), (61, 0))
+        self.assertEqual(hotkeys.from_native(61, [], "darwin"), "Right Option")
+        for value in ("Option", "Left Option", "Ctrl+Right Option"):
+            with self.assertRaises(ValueError):
+                hotkeys.normalize(value, "darwin")
+        for platform in ("linux", "win32"):
+            with self.assertRaises(ValueError):
+                hotkeys.normalize("Right Option", platform)
+
     def test_windows_right_alt(self):
         self.assertIn("Right Alt", hotkeys.choices("win32"))
         self.assertEqual(hotkeys.windows("RightAlt"), (0xA5, 0x4000))

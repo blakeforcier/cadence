@@ -355,6 +355,51 @@ class WindowTests(unittest.TestCase):
         w.change_key()
         self.assertEqual(self.native.bind.call_count, calls)
 
+    def test_mac_right_option_capture_and_gestures(self):
+        from PySide6.QtGui import QKeyEvent
+        from PySide6.QtCore import Qt, QEvent
+        w = self.window
+        with patch.object(app.sys, "platform", "darwin"):
+            w.capture_key.click()
+            for code in (58, 61):
+                for phase in (QEvent.KeyPress, QEvent.KeyRelease):
+                    w.capture_key.event(QKeyEvent(phase, Qt.Key_Alt, Qt.NoModifier, 0, code, 0))
+                self.assertEqual(w.capture_key.isChecked(), code == 58)
+            w.apply_key.click()
+            self.assertEqual(w.active_key, "Right Option")
+        cg = Mock(kCGEventFlagMaskAlternate=1 << 19)
+        right = app.native.RightOption(cg, w.pressed, w.released)
+        self.addCleanup(right.stop)
+        self.native.target.return_value = None
+        def sample(flags):
+            cg.CGEventSourceFlagsState.return_value = flags
+            right.poll()
+            self.gui.processEvents()
+        cg.CGEventSourceFlagsState.return_value = 0x40
+        right.start()
+        with patch.object(speech, "Recording") as mic:
+            mic.return_value.stop.return_value = False
+            for flags in (0x40, 0, 0x20, 0, 0x40 | (1 << 20), 0x40, 0):
+                sample(flags)
+            mic.assert_not_called()
+            w.options.gesture.setCurrentIndex(1)
+            sample(0x40)
+            sample(0x40)
+            sample(0)
+            self.assertTrue(w.recording)
+            sample(0x40)
+            sample(0)
+            self.assertIsNone(w.recording)
+            mic.assert_called_once()
+            w.options.gesture.setCurrentIndex(2)
+            cg.CGEventSourceKeyState.return_value = True
+            sample(1 << 19)
+            self.assertTrue(w.recording)
+            sample(0)
+            self.assertIsNone(w.recording)
+            right.stop()
+            self.assertFalse(right.timer.isActive())
+
     def test_right_alt_capture_and_hold_only(self):
         from PySide6.QtGui import QKeyEvent
         from PySide6.QtCore import Qt, QEvent

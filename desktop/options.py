@@ -102,6 +102,8 @@ class Options(QDialog):
         page.addLayout(combine(QLabel("Recording mode"), self.gesture))
         if sys.platform == "win32":
             page.addWidget(note("Right Alt is dedicated to dictation when selected. Use Left Alt for menus and shortcuts. If your keyboard uses AltGr, choose another key."))
+        elif sys.platform == "darwin":
+            page.addWidget(note("Right Option (⌥) can trigger dictation on its own. Release it in other dictation apps first. Use Left Option for shortcuts and special characters."))
         modifier = "Command" if sys.platform == "darwin" else "Win"
         page.addWidget(self.check("quick", f"Copy-only shortcut  ·  Ctrl + {modifier} + Space", False))
         page.addWidget(QLabel("In the editor", objectName="status"))

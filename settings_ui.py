@@ -362,6 +362,9 @@ class SettingsWindow(Gtk.Window):
         self.live_login.add_css_class("soft")
         self.live_login.connect("clicked", lambda *_: self.choose(
             "disconnect" if gemini_live.ADC.is_file() else "login"))
+        self.live_reconnect = Gtk.Button(label="Reconnect")
+        self.live_reconnect.add_css_class("soft")
+        self.live_reconnect.connect("clicked", lambda *_: self.choose("login"))
         self.live_use = Gtk.Button(label="Verify & use")
         self.live_use.add_css_class("primary")
         self.live_use.connect("clicked", lambda *_: self.choose("live"))
@@ -374,7 +377,7 @@ class SettingsWindow(Gtk.Window):
         return box(Gtk.Separator(),
                    label("1   Connect your Google account", "row-title", xalign=0),
                    detail("Google Cloud CLI opens your browser to request Cloud Platform access."),
-                   box(self.live_login, Gtk.Box(hexpand=True)),
+                   box(self.live_login, self.live_reconnect, Gtk.Box(hexpand=True)),
                    label("2   Set up Google Cloud", "row-title", xalign=0),
                    detail("Link billing and enable aiplatform.googleapis.com in the same project. Google Cloud usage charges apply."),
                    links, box(self.live_project, self.region),
@@ -451,6 +454,7 @@ class SettingsWindow(Gtk.Window):
             action.set_label("Close" if self.live_form.get_visible() else ("Active · Edit" if active else "Set up"))
             action.set_css_classes(["soft"])
             self.live_login.set_label("Sign out of Live" if signed_in else "Sign in with Google")
+            self.live_reconnect.set_visible(signed_in)
             self.live_use.set_sensitive(signed_in)
             return
         if active and not changing:
@@ -524,7 +528,8 @@ class SettingsWindow(Gtk.Window):
             self.feedback(message, True)
             return
         if action == "login":
-            self.feedback("Google sign-in complete. Enter your project ID to verify access.")
+            self.feedback("Google sign-in complete. Choose Verify & use to check access."
+                          if project else "Google sign-in complete. Enter your project ID to verify access.")
             return
         if action == "disconnect" and self.owner.settings["provider"] != "live":
             self.feedback("Signed out of Gemini Live.")

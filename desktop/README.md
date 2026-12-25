@@ -14,6 +14,8 @@ These are test builds for Windows x64 and macOS 14 or later. Each archive includ
 
 Click the shortcut under **Start dictation** or open **Settings → Shortcuts**. Click **Record keys**, press the shortcut you want, then click **Apply**. Esc cancels capture. You can also type a shortcut or choose a preset. Choose **Off** to release it. Each computer remembers its own choice.
 
+On Mac, choose **Right Option** (⌥) to use the key beside the right Command key. Remove that binding from other dictation apps first. macOS lets several apps observe the same modifier. Cadence checks modifier state only while this shortcut is enabled. Use Left Option for typing and shortcuts.
+
 On Windows, choose **Right Alt** to dedicate that key to dictation. Release any conflicting binding in other dictation apps first. Use Left Alt for normal shortcuts. Windows keyboards with AltGr may send Ctrl with Right Alt, in which case Cadence leaves it to the keyboard layout. Only this preset uses a Windows keyboard hook. It filters for Right Alt and does not store keystrokes.
 
 Under **Settings → Shortcuts → Recording mode**, choose **Tap or hold** to use either gesture. A quick tap starts hands-free recording and a second tap finishes it. Holding the key for at least 0.32 seconds finishes on release. Choose **Tap to start and stop** to ignore press duration, or **Hold to talk only** to finish on every release.
@@ -64,7 +66,7 @@ Website rules take precedence over app rules. When site rules or per-site memory
 
 Click the provider badge or open **Settings → Processing**. **On device** is the default. Cloud options send audio and vocabulary to Google, may incur charges and use separate sign-ins per computer. If a request fails Cadence tries on-device recognition. See [provider details and privacy](../README.md#what-goes-to-google).
 
-- **Gemini Live** streams while you speak. Install Google Cloud CLI, restart Cadence, enter a billing-enabled project ID, choose US or EU and click **Sign in**. Credentials use a separate configuration in `%LOCALAPPDATA%\Cadence\google-cloud` or `~/Library/Application Support/Cadence/google-cloud`. **Sign out** revokes access. Canceling cannot retract streamed audio.
+- **Gemini Live** streams while you speak. Install Google Cloud CLI, restart Cadence, enter a billing-enabled project ID, choose US or EU and click **Sign in**. Credentials use a separate configuration in `%LOCALAPPDATA%\Cadence\google-cloud` or `~/Library/Application Support/Cadence/google-cloud`. Cadence refreshes access automatically. If Google requires a new sign-in, choose **Reconnect** in **Settings → Processing** to keep your project and region. **Sign out** revokes access. Canceling cannot retract streamed audio.
 - **Antigravity** uses a separately installed Google Antigravity CLI. Run `agy login` first. The CLI must support audio over ACP and may retain conversation history.
 - **Gemini API** uses a key saved in Windows Credential Manager or macOS Keychain. Save or remove the key from the provider controls.
 

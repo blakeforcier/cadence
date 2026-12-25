@@ -151,7 +151,7 @@ Each recording has its own session. After the first half-second, Cadence sends b
 
 **Clean up dictation** uses Smart transcription for a single formatted result. In Live mode there is no separate raw version to restore after cleanup. Turn cleanup off for verbatim transcription. Selected text stays local. Cadence transcribes the spoken edit instruction in verbatim mode and applies it locally.
 
-The official CLI keeps its [Application Default Credentials](https://docs.cloud.google.com/sdk/gcloud/reference/auth/application-default/login) in a Cadence-only profile under `~/.config/cadence-dictation/google-cloud`. Cadence keeps access tokens in memory. **Sign out of Live** revokes this profile and returns to on-device processing if Live was selected. No API key or Antigravity credentials are used for this provider.
+The official CLI keeps its [Application Default Credentials](https://docs.cloud.google.com/sdk/gcloud/reference/auth/application-default/login) in a Cadence-only profile under `~/.config/cadence-dictation/google-cloud`. Cadence keeps access tokens in memory and refreshes them automatically, including after sleep. If [Google requires a new sign-in](https://docs.cloud.google.com/docs/authentication/reauthentication), choose **Reconnect** under **Settings → Processing → Gemini Live**. Your project and region stay saved. **Sign out of Live** revokes this profile and returns to on-device processing if Live was selected. No API key or Antigravity credentials are used for this provider.
 
 ### Antigravity with Google sign-in
 

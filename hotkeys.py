@@ -5,6 +5,8 @@ FUNCTIONS = ("F10", "F7", "F6", "F12", "F1", "F2", "F3", "F4", "F5", "F8", "F9",
 KEYS = ("Space", *string.ascii_uppercase, *string.digits, *FUNCTIONS)
 WIN_MODS = {"Ctrl": 2, "Alt": 1, "Shift": 4, "Win": 8}
 RIGHT_ALT = "Right Alt"
+RIGHT_OPTION = "Right Option"
+VK_RIGHT_OPTION = 61
 VK_RMENU = 0xA5
 MAC_MODS = {"Ctrl": 4096, "Option": 2048, "Shift": 512, "Cmd": 256}
 WIN = {k: ord(k) for k in string.ascii_uppercase + string.digits}
@@ -48,6 +50,8 @@ def choices(platform):
     functions = [key for key in FUNCTIONS if not (platform == "win32" and key == "F12")]
     if platform == "win32":
         functions.insert(1, RIGHT_ALT)
+    elif platform == "darwin":
+        functions.insert(1, RIGHT_OPTION)
     keys = [k for k in KEYS if k != "F12" or platform != "win32"]
     return [*functions, "Off", *(f"{mods}+{key}" for mods in combinations(platform) for key in keys)]
 
@@ -60,6 +64,8 @@ def normalize(value, platform):
     if platform == "win32" and value.strip().lower() in ("right alt", "rightalt", "ralt"):
         return RIGHT_ALT
     macos = platform == "darwin"
+    if macos and value.strip().lower() in ("right option", "rightoption", "roption", "right ⌥"):
+        return RIGHT_OPTION
     codes = MAC if macos else WIN
     names = {key.lower(): key for key in codes}
     names.update(SYMBOLS)
@@ -82,6 +88,8 @@ def normalize(value, platform):
 
 
 def from_native(code, modifiers, platform):
+    if platform == "darwin" and code == VK_RIGHT_OPTION and not modifiers:
+        return RIGHT_OPTION
     if platform == "win32" and code == VK_RMENU and not modifiers:
         return RIGHT_ALT
     codes = MAC if platform == "darwin" else WIN
@@ -108,6 +116,8 @@ def windows(value):
 
 def mac(value):
     *mods, key = normalize(value, "darwin").split("+")
+    if key == RIGHT_OPTION:
+        return VK_RIGHT_OPTION, 0
     return MAC[key], sum(MAC_MODS[m] for m in mods)
 
 

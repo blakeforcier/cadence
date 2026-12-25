@@ -7,7 +7,7 @@ from pathlib import Path
 from threading import Event, Thread
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import engine
 import gemini_live as live
@@ -140,10 +140,66 @@ class LiveTests(unittest.TestCase):
 
 
 class IdentityTests(unittest.TestCase):
+    def setUp(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch("gemini_live.PROFILE", Path(folder)))
+        self.enterContext(patch("gemini_live.ADC", Path(folder) / "adc"))
+        self.enterContext(patch("gemini_live._cached", None))
+        live.ADC.touch()
+
+    def test_sleep_and_transient_refresh_failure(self):
+        with patch("gemini_live.gcloud", side_effect=[
+                "old", live._RefreshUnavailable(), "new"]) as cli, patch("time.sleep"), \
+                patch("time.time", return_value=123) as clock:
+            self.assertEqual(live.token(), "old")
+            clock.return_value += 3600
+            self.assertEqual(live.token(), "new")
+            self.assertEqual(cli.call_count, 3)
+            self.assertTrue(all(call.args == ("print-access-token",) for call in cli.call_args_list))
+
+    def test_revoked_grant_asks_once_without_cli_details(self):
+        with patch("gemini_live.subprocess.Popen") as start:
+            proc = start.return_value.__enter__.return_value
+            proc.returncode = 1
+            proc.communicate.return_value = b"", b"invalid_grant: private account"
+            with self.assertRaises(live.LiveError) as error:
+                live.token()
+            self.assertEqual(str(error.exception), live.RECONNECT)
+            start.assert_called_once()
+
+    def test_auth_rejection_refreshes_only_before_audio(self):
+        from contextlib import nullcontext
+        from websockets.exceptions import InvalidStatus
+        for failure in ("http", "setup", "stream", "forbidden", "twice"):
+            live._clear_token()
+            ws = Mock()
+            denied = '{"error":{"code":401}}'
+            ready = '{"setupComplete":{}}'
+            ws.recv.side_effect = {"setup": [denied, ready], "twice": [denied, denied],
+                                   "stream": [ready, denied], "http": [ready],
+                                   "forbidden": ['{"error":{"code":403}}']}[failure]
+            attempts = [nullcontext(ws), nullcontext(ws)]
+            if failure == "http":
+                attempts[0] = InvalidStatus(Mock(status_code=401))
+            with self.subTest(failure=failure), patch("gemini_live.gcloud", side_effect=["first", "second"]) as cli, \
+                    patch("websockets.sync.client.connect", side_effect=attempts) as opened:
+                if failure == "stream":
+                    with self.assertRaises(live.LiveError), live.ready_socket(PROJECT, "us", {}) as sock:
+                        live.receive(sock, 1)
+                elif failure in ("forbidden", "twice"):
+                    with self.assertRaises(live.LiveError):
+                        live.verify(PROJECT, "us")
+                else:
+                    live.verify(PROJECT, "us")
+                count = 1 if failure in ("stream", "forbidden") else 2
+                self.assertEqual(cli.call_count, count)
+                self.assertEqual(opened.call_count, count)
+                if count == 2:
+                    self.assertEqual(opened.call_args.kwargs["additional_headers"]["Authorization"], "Bearer second")
+
     def test_cache_requires_cadence_profile(self):
-        with tempfile.TemporaryDirectory() as folder, patch("gemini_live._cached", None), \
-                patch("gemini_live.ADC", Path(folder) / "adc"), \
-                patch("gemini_live.gcloud", return_value="test") as cli:
+        live.ADC.unlink()
+        with patch("gemini_live.gcloud", return_value="test") as cli:
             with self.assertRaises(live.LiveError):
                 live.token()
             live.ADC.touch()

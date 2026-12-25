@@ -217,12 +217,62 @@ class Pair(ct.Structure):
     _fields_ = [('first', ct.c_uint32), ('second', ct.c_uint32)]
 
 
+class RightOption:
+    """Carbon hotkeys need a non-modifier key. Read only modifier state."""
+    RIGHT = 0x40  # NX_DEVICERALTKEYMASK
+    LEFT = 0x20
+    CHORD = LEFT | (1 << 17) | (1 << 18) | (1 << 20) | (1 << 23)  # Shift, Ctrl, Cmd, Fn
+
+    def __init__(self, cg, pressed, released):
+        self.cg = cg
+        self.pressed, self.released = pressed, released
+        self.timer = QTimer()
+        self.timer.timeout.connect(self.poll)
+        self.down = self.active = False
+
+    def flags(self):
+        cg = self.cg
+        state = cg.kCGEventSourceStateCombinedSessionState
+        flags = int(cg.CGEventSourceFlagsState(state))
+        # Some keyboards provide only the generic Option bit.
+        if flags & cg.kCGEventFlagMaskAlternate and not flags & (self.LEFT | self.RIGHT):
+            if cg.CGEventSourceKeyState(state, hotkeys.VK_RIGHT_OPTION):
+                flags |= self.RIGHT
+        return flags
+
+    def start(self):
+        # Ignore a key already down when a binding is applied.
+        self.down = bool(self.flags() & self.RIGHT)
+        self.active = False
+        self.timer.start(15)
+
+    def stop(self):
+        self.timer.stop()
+        if self.active:
+            self.released.emit(time.monotonic())
+        self.active = self.down = False
+
+    def poll(self):
+        flags = self.flags()
+        down = bool(flags & self.RIGHT)
+        if down == self.down:
+            return
+        self.down = down
+        if down and not flags & self.CHORD:
+            self.active = True
+            self.pressed.emit(time.monotonic())
+        elif not down and self.active:
+            self.active = False
+            self.released.emit(time.monotonic())
+
+
 class Mac:
     def __init__(self, app, pressed, released):
         import AppKit
         import Quartz
         self.workspace = AppKit.NSWorkspace.sharedWorkspace()
         self.cg = Quartz
+        self.option = RightOption(Quartz, pressed, released)
         self.access = ct.CDLL('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
         # Carbon delivers hot key events on the Qt application event loop.
         carbon = ct.CDLL('/System/Library/Frameworks/Carbon.framework/Carbon')
@@ -263,18 +313,30 @@ class Mac:
         self.registered = False
         self.identifier = self.active_id = 0
         self.available = not carbon.InstallEventHandler(target, self.handler, 2, events, None, ct.byref(self.ref))
+        app.aboutToQuit.connect(self.unregister)
         if self.available:
-            app.aboutToQuit.connect(self.unregister)
             app.aboutToQuit.connect(lambda: carbon.RemoveEventHandler(self.ref))
 
     def unregister(self):
+        self.option.stop()
+        self._release_carbon()
+
+    def _release_carbon(self):
         if self.registered:
             self.carbon.UnregisterEventHotKey(self.key)
             self.registered = False
+            self.active_id = 0
 
     def bind(self, value):
         if value == "Off":
             self.unregister()
+            return True
+        if value == hotkeys.RIGHT_OPTION:
+            try:
+                self.option.start()
+            except (AttributeError, TypeError, OSError):
+                return False
+            self._release_carbon()
             return True
         if not self.available:
             return False
