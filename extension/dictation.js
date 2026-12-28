@@ -379,8 +379,12 @@ export default class Dictation {
         const im = Main.inputMethod;
         const textField = im.content_purpose === Clutter.InputContentPurpose.NORMAL ||
             (im.content_hints & Clutter.InputContentHintFlags.MULTILINE);
+        // XWayland and Electron apps without text-input-v3 expose no currentFocus
+        // or surrounding text. When the same non-terminal window stayed focused,
+        // clipboard paste (Ctrl+V) inserts newlines literally without sending Enter.
+        const clipboardFallback = !im.currentFocus && !job.base && !now;
         if (!job.confirmed && /[\r\n]/.test(job.text) &&
-            (terminal || !sameField(job.base, now) || !textField)) {
+            (terminal || (!clipboardFallback && (!sameField(job.base, now) || !textField)))) {
             job.warning = 'Multiple lines. Cadence could not confirm the same editable field.';
             this._review(job);
             return;
