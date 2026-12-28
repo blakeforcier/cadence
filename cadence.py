@@ -7,7 +7,7 @@ import time
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
-from gi.repository import Gdk, Gio, GLib, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
 import engine
 import gemini_live
@@ -31,6 +31,9 @@ class Window(Gtk.ApplicationWindow):
         self.tick_id = self.notice_id = 0
         self.closed = False
         self.settings = preferences.load()
+        self.apply_accent()
+        if self.settings["provider"] == "live":
+            gemini_live.prewarm_token()
         self.build_header()
         try:
             # A fresh profile has no directory for Gio to watch until the first save.
@@ -40,6 +43,12 @@ class Window(Gtk.ApplicationWindow):
             self.monitor.connect("changed", self.sync_rules)
         except (GLib.Error, OSError):
             self.monitor = None
+        try:
+            hist = Gio.File.new_for_path(str(preferences.HISTORY))
+            self.history_monitor = hist.monitor_file(Gio.FileMonitorFlags.NONE, None)
+            self.history_monitor.connect("changed", lambda *_: self.refresh_history())
+        except (GLib.Error, OSError):
+            self.history_monitor = None
         self.state = label("Ready to dictate", "state", xalign=0, hexpand=True)
         self.timer = label("00:00", "timer")
         self.wave = Wave()
@@ -50,7 +59,9 @@ class Window(Gtk.ApplicationWindow):
                    box(self.record, self.stop_cancel, halign=Gtk.Align.CENTER),
                    vertical=True, css="hero", space=10)
         self.notice = label("", "notice", visible=False, wrap=True)
-        self.set_child(box(hero, self.notice, self.build_draft(), vertical=True, space=15, css="body"))
+        self.set_child(box(hero, self.notice, self.build_draft(), self.build_history(),
+                           vertical=True, space=12, css="body"))
+        self.refresh_history()
         self.refresh()
         self.connect("close-request", self.close_window)
         self.add_key("record", "<Control>space", self.toggle)
@@ -88,6 +99,15 @@ class Window(Gtk.ApplicationWindow):
     def show_processing(self):
         self.show_settings("processing")
 
+    def apply_accent(self):
+        for name in ("blue", "lilac", "mint", "rose", "amber"):
+            self.remove_css_class("theme-" + name)
+        accent = self.settings.get("accent", preferences.DEFAULT_ACCENT)
+        if self.settings.get("match_accent", True) and accent != "green":
+            self.add_css_class("theme-" + accent)
+        if getattr(self, "settings_window", None):
+            self.settings_window.apply_accent()
+
     def sync_rules(self, *_, latest=None):
         # The F10 worker can save a tone while the editor is already open.
         if latest is None:
@@ -95,9 +115,10 @@ class Window(Gtk.ApplicationWindow):
                 latest = preferences.load(strict=True)
             except OSError:
                 return
-        keys = ("app_styles", "site_styles", "carried_style", "remember_tones")
+        keys = ("app_styles", "site_styles", "carried_style", "remember_tones", "accent", "match_accent")
         if any(self.settings[key] != latest[key] for key in keys):
             self.settings.update({key: latest[key] for key in keys})
+            self.apply_accent()
             if self.settings_window:
                 page = self.settings_window.styles
                 page.refresh_scopes(page.app_id, page.site)
@@ -121,11 +142,15 @@ class Window(Gtk.ApplicationWindow):
         self.buf.connect("changed", lambda *_: self.refresh_tools())
         self.buf.connect("notify::can-undo", lambda *_: self.refresh_tools())
         self.count = label("0 words", "count", xalign=0, hexpand=True)
+        self.history_toggle = Gtk.ToggleButton(tooltip_text="Recent dictations")
+        self.history_toggle.set_child(Gtk.Image.new_from_icon_name("document-open-recent-symbolic"))
+        self.history_toggle.add_css_class("flat")
+        self.history_toggle.connect("toggled", self.toggle_history)
         self.undo = button("Undo (Ctrl+Z)", self.buf.undo, "edit-undo", css="flat")
         self.clear = button("Clear draft", lambda: self.replace("", 0, self.buf.get_char_count()),
                             "user-trash", css="flat")
         self.copy_btn = button("Copy draft (Ctrl+Shift+C)", self.copy, "edit-copy", "Copy", "accent")
-        tools = box(label("Draft", "heading"), self.count, self.undo, self.clear, self.copy_btn, space=10)
+        tools = box(label("Draft", "heading"), self.count, self.history_toggle, self.undo, self.clear, self.copy_btn, space=8)
         scroll = Gtk.ScrolledWindow(child=self.view, min_content_height=120, vexpand=True)
         overlay = Gtk.Overlay(child=scroll)
         self.placeholder = box(label("Your words will appear here.", xalign=0),
@@ -143,6 +168,78 @@ class Window(Gtk.ApplicationWindow):
         return box(tools, Gtk.Separator(), overlay,
                    box(self.voice, self.polish, self.shorten, self.bullets),
                    vertical=True, space=14, css="draft", vexpand=True)
+
+    def build_history(self):
+        self.history_count = label("Recent", "heading", xalign=0, hexpand=True)
+        self.history_clear = button("Clear recent dictations", self.clear_history, title="Clear", css="flat")
+        self.history_clear.add_css_class("history-action")
+        self.history_list = box(vertical=True, space=6)
+        scroll = Gtk.ScrolledWindow(child=self.history_list, max_content_height=190,
+                                    propagate_natural_height=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        card = box(box(self.history_count, self.history_clear, space=8),
+                   Gtk.Separator(), scroll, vertical=True, space=8, css="history-drawer")
+        self.history_revealer = Gtk.Revealer(child=card, reveal_child=False,
+                                             transition_type=Gtk.RevealerTransitionType.SLIDE_UP,
+                                             transition_duration=180)
+        return self.history_revealer
+
+    def toggle_history(self, toggle):
+        show = toggle.get_active()
+        if show:
+            self.refresh_history()
+        self.history_revealer.set_reveal_child(show)
+
+    def clear_history(self):
+        preferences.clear_history()
+        self.refresh_history()
+
+    def copy_history(self, text):
+        self.get_clipboard().set(text)
+        self.tell("Copied from history")
+
+    def insert_history(self, text):
+        if self.phase != "idle":
+            return
+        start, end = self.target()
+        self.replace(text, start, end)
+        self.view.grab_focus()
+
+    def refresh_history(self):
+        if self.closed:
+            return False
+        child = self.history_list.get_first_child()
+        while child:
+            nxt = child.get_next_sibling()
+            self.history_list.remove(child)
+            child = nxt
+        items = preferences.load_history()
+        self.history_count.set_text(f"Recent ({len(items)})" if items else "Recent")
+        self.history_clear.set_sensitive(bool(items))
+        if not items:
+            self.history_list.append(label("Completed dictations appear here.", "history-empty", xalign=0))
+            return False
+        kind_labels = {"cursor": "F10", "quick": "Quick", "dictate": "Editor"}
+        for item in items:
+            text = item["text"]
+            stamp = item.get("time")
+            when = time.strftime("%I:%M %p", time.localtime(stamp)).lstrip("0") if isinstance(stamp, (int, float)) else ""
+            preview = label(" ".join(text.split()), "history-text", xalign=0, hexpand=True)
+            preview.set_ellipsize(Pango.EllipsizeMode.END)
+            preview.set_lines(2)
+            preview.set_wrap(True)
+            preview.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            badge = label(kind_labels.get(item.get("kind"), "Dictation"), "history-badge")
+            meta = box(badge, label(when, "history-meta", xalign=0, hexpand=True), space=7)
+            copy_btn = button("Copy to clipboard", lambda t=text: self.copy_history(t),
+                              title="Copy", css="flat")
+            copy_btn.add_css_class("history-action")
+            insert_btn = button("Insert into draft", lambda t=text: self.insert_history(t),
+                                title="Insert", css="accent")
+            insert_btn.add_css_class("history-action")
+            actions = box(copy_btn, insert_btn, space=6, valign=Gtk.Align.CENTER)
+            self.history_list.append(box(box(preview, meta, vertical=True, space=4, hexpand=True),
+                                         actions, css="history-item", space=10))
+        return False
 
     def text(self):
         return self.buf.get_text(*self.buf.get_bounds(), True)
@@ -301,6 +398,15 @@ class Window(Gtk.ApplicationWindow):
         try:
             self.tell()
             audio = self.recorder.finish(prepared if self.settings["provider"] == "live" else None)
+        except engine.NoSpeechError:
+            if self.editor:
+                self.editor.cancel()
+                self.editor = None
+            if prepared:
+                prepared.cancel()
+            self.phase = "idle"
+            self.refresh()
+            return
         except engine.EngineError as exc:
             if self.editor:
                 self.editor.cancel()
@@ -345,6 +451,8 @@ class Window(Gtk.ApplicationWindow):
         def worker():
             try:
                 result = fn()
+            except engine.NoSpeechError:
+                GLib.idle_add(self.done, None, "")
             except engine.EngineError as exc:
                 GLib.idle_add(self.done, None, str(exc))
             except Exception:
@@ -358,8 +466,9 @@ class Window(Gtk.ApplicationWindow):
             return
         self.phase = "idle"
         self.refresh()
-        if error:
-            self.tell(error, True)
+        if error is not None:
+            if error:
+                self.tell(error, True)
             return
         text, heard, warning = result
         if self.mode == "edit":
@@ -372,6 +481,9 @@ class Window(Gtk.ApplicationWindow):
             if heard != text:
                 self.replace(text, end + len(prefix), self.buf.get_char_count())
                 self.tell("Cleaned up · Ctrl+Z to see the transcript")
+            if text.strip():
+                preferences.append_history(text, self.mode)
+                self.refresh_history()
             if self.mode == "quick" and not warning:
                 self.get_clipboard().set(text)
                 self.tell("Copied · Paste with Ctrl+V")
@@ -384,6 +496,8 @@ class Window(Gtk.ApplicationWindow):
         self.closed = True
         if self.monitor:
             self.monitor.cancel()
+        if self.history_monitor:
+            self.history_monitor.cancel()
         self.cancel()
         self.tell()
         return False

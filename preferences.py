@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import time
 from gi.repository import GLib
 
 import websites
@@ -11,6 +12,8 @@ import writing
 
 DEFAULT_ACCENT = "green"
 CONFIG = Path(GLib.get_user_config_dir()) / "cadence-dictation/settings.json"
+HISTORY = CONFIG.parent / "history.json"
+HISTORY_LIMIT = 20
 
 
 def load(*, strict=False):
@@ -50,7 +53,7 @@ def load(*, strict=False):
                             if (host := websites.hostname(key)) and isinstance(value, dict)
                             } if isinstance(sites, dict) else {}
     return {"clean": True, "preview": True, "auto": False, "words": "", "pause_media": True,
-            "border": True, "shimmer": True, **saved, "provider": provider}
+            "border": True, "shimmer": True, "match_accent": True, **saved, "provider": provider}
 
 
 def save(settings):
@@ -115,3 +118,63 @@ def carry(pair, *, explicit=False):
             latest["remember_tones"] = False
         save(latest)
         return True
+
+
+def _write_history(items):
+    HISTORY.parent.mkdir(parents=True, exist_ok=True)
+    temp = HISTORY.with_suffix(".tmp")
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(items, handle, ensure_ascii=False)
+    except Exception:
+        temp.unlink(missing_ok=True)
+        raise
+    temp.replace(HISTORY)
+
+
+def load_history():
+    try:
+        data = json.loads(HISTORY.read_text(encoding="utf-8"))
+        if not isinstance(data, list):
+            return []
+        return [item for item in data
+                if isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"].strip()][:HISTORY_LIMIT]
+    except (OSError, ValueError):
+        return []
+
+
+def append_history(text, kind="dictate"):
+    """Save a completed dictation locally (0o600), capped at HISTORY_LIMIT entries."""
+    cleaned = text.strip() if isinstance(text, str) else ""
+    if not cleaned:
+        return
+    try:
+        HISTORY.parent.mkdir(parents=True, exist_ok=True)
+        directory = os.open(HISTORY.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX)
+            items = load_history()
+            entry = {"text": cleaned, "time": int(time.time()), "kind": kind}
+            if items and items[0].get("text") == cleaned:
+                items[0] = entry
+            else:
+                items.insert(0, entry)
+            _write_history(items[:HISTORY_LIMIT])
+        finally:
+            os.close(directory)
+    except OSError:
+        pass
+
+
+def clear_history():
+    try:
+        HISTORY.parent.mkdir(parents=True, exist_ok=True)
+        directory = os.open(HISTORY.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX)
+            _write_history([])
+        finally:
+            os.close(directory)
+    except OSError:
+        pass

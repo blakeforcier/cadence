@@ -421,9 +421,9 @@ class Turns:
         self.lock(False)
         self.status.setText(status)
         if not text:
-            if status == "On device":
-                self.status.setText("No speech detected")
-            if status != "Canceled":
+            if status in ("On device", "No speech detected"):
+                self.status.setText("Ready")
+            elif status != "Canceled":
                 self.present()
             return
         if self.quick:

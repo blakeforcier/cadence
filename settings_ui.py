@@ -96,6 +96,7 @@ class SettingsWindow(Gtk.Window):
         self.mic_timer = 0
         self.add_css_class("cadence")
         self.add_css_class("settings")
+        self.apply_accent()
         self.set_titlebar(Gtk.Box(visible=False))
         self.connect("close-request", self.closing)
         self.connect("unmap", lambda *_: self.stop_test())
@@ -244,6 +245,8 @@ class SettingsWindow(Gtk.Window):
             return True
         if key == "clean":
             self.styles.cleanup_hint.set_visible(not active)
+        if key == "match_accent":
+            self.owner.apply_accent()
         if key in ("preview", "border", "shimmer"):
             self.refresh_overlay()
         return False
@@ -585,6 +588,7 @@ class SettingsWindow(Gtk.Window):
             palette.append(btn)
         return box(self.demo, group("Recording indicator",
                    row("Accent color", "Used while listening.", palette),
+                   self.toggle_row("match_accent", "Match app accent", "Use the chosen accent color across Cadence windows."),
                    self.toggle_row("shimmer", "Voice shimmer", "Gently brighten the pill and screen border as you speak."),
                    self.toggle_row("border", "Screen border", "Light up the edges of the active display."),
                    self.toggle_row("preview", "Live transcript", "Use Gemini Live captions in Live mode and local recognition otherwise."),
@@ -593,8 +597,16 @@ class SettingsWindow(Gtk.Window):
                                             {n: f"Up to {n} lines" for n in (2, 4, 6, 10)}))),
                    vertical=True, space=22)
 
+    def apply_accent(self):
+        for name in ("blue", "lilac", "mint", "rose", "amber"):
+            self.remove_css_class("theme-" + name)
+        accent = self.owner.settings.get("accent", preferences.DEFAULT_ACCENT)
+        if self.owner.settings.get("match_accent", True) and accent != "green":
+            self.add_css_class("theme-" + accent)
+
     def choose_color(self, button, name):
         if self.save(accent=name):
+            self.owner.apply_accent()
             self.refresh_overlay()
 
     def refresh_overlay(self):

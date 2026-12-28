@@ -24,6 +24,10 @@ class EngineError(Exception):
     pass
 
 
+class NoSpeechError(EngineError):
+    """Raised when a recording contains no usable speech (discarded silently)."""
+
+
 def wav_bytes(pcm):
     out = io.BytesIO()
     with wave.open(out, "wb") as stream:
@@ -73,7 +77,7 @@ def transcribe(audio, language="en"):
                                  "-bo", "1", "-fa", "-l", language, "-t", "6"], audio)
     output = " ".join(output.split())
     if not output or re.fullmatch(r"[([][^\])]+[)\]].?", output):
-        raise EngineError("No speech detected. Check your input and try again.")
+        raise NoSpeechError("No speech detected. Check your input and try again.")
     return output
 
 
@@ -172,6 +176,10 @@ def process(audio, mode, draft="", language="en", clean=True, words="", provider
     if backend:
         try:
             text, heard = backend.dictate(audio, language, clean and mode != "edit", words)
+        except gemini_live.LiveNoSpeech:
+            if editor:
+                editor.cancel()
+            raise NoSpeechError("No speech detected.") from None
         except (gemini.GeminiError, gemini_live.LiveError, antigravity_acp.AntigravityError) as exc:
             # Preserve the recording without ever retrying a paid request.
             if editor:
@@ -185,7 +193,7 @@ def process(audio, mode, draft="", language="en", clean=True, words="", provider
                 return text, heard, warning
             return text, heard, f"{exc} {warning or 'Processed on device instead.'}"
         if not heard:
-            raise EngineError("No speech detected. Check the microphone and try again.")
+            raise NoSpeechError("No speech detected. Check the microphone and try again.")
     else:
         text = heard = transcribe(audio, language)
     if mode == "edit":

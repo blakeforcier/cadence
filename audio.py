@@ -8,7 +8,7 @@ gi.require_version("Gst", "1.0")
 gi.require_version("GstApp", "1.0")
 from gi.repository import Gst, GstApp
 
-from engine import RATE, MAX_SECONDS, EngineError, wav_bytes
+from engine import RATE, MAX_SECONDS, EngineError, NoSpeechError, wav_bytes
 import media
 
 Gst.init(None)
@@ -96,7 +96,7 @@ class Recorder:
         self.stop()
         try:
             if len(self.pcm) < RATE * 0.5 or self.meter.peak < 55:
-                raise EngineError("No speech detected. Check your microphone and try again.")
+                raise NoSpeechError("No speech detected. Check your microphone and try again.")
             if stream is not None:
                 stream.feed(self.pcm, final=True)
             return wav_bytes(self.pcm)

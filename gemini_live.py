@@ -23,16 +23,24 @@ else:
 ADC = PROFILE / "application_default_credentials.json"
 MODEL = "gemini-transcribe-live-1"
 CHUNK = 2560  # 80 ms at 16 kHz, 16-bit mono
+TOKEN_TTL = 2700  # 45 minutes
+TOKEN_REFRESH_LEAD = 300  # pre-refresh 5 minutes before expiry
 SIGN_IN = "Sign in to Google Cloud in Cadence Settings → Processing."
 RECONNECT = "Google requires a new sign-in. Choose Reconnect in Cadence Settings → Processing."
 ACCESS = "Check the project ID, billing, aiplatform.googleapis.com and your project permissions."
 FAILED = "Gemini Live could not finish the stream."
 _token_lock = Lock()
 _cached = None
+_cache_gen = 0
+_refreshing = False
 
 
 class LiveError(Exception):
     """Only safe messages reach the editor and GNOME."""
+
+
+class LiveNoSpeech(LiveError):
+    """No speech was captured in the Live stream."""
 
 
 class _RejectedToken(LiveError):
@@ -71,7 +79,9 @@ def gcloud(action, *args, stop=None):
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("CLOUDSDK_", "GOOGLE_", "GEMINI_"))}
     env.update(CLOUDSDK_CONFIG=str(PROFILE), CLOUDSDK_CORE_DISABLE_USAGE_REPORTING="1",
-               CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK="1")
+               CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK="1",
+               CLOUDSDK_CORE_CHECK_GCE_METADATA="False", NO_GCE_CHECK="true",
+               GCE_METADATA_HOST="127.0.0.1:0", GCE_METADATA_ROOT="127.0.0.1:0")
     cmd = [*cloud_command(), "auth", "application-default", action, "--quiet", *args]
     try:
         with subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -119,30 +129,103 @@ def disconnect():
 
 
 def _clear_token():
-    global _cached
+    global _cached, _cache_gen
     with _token_lock:
         _cached = None
+        _cache_gen += 1
+
+
+def _fetch_access_token():
+    try:
+        value = gcloud("print-access-token")
+    except _RefreshUnavailable:
+        time.sleep(.4)
+        value = gcloud("print-access-token")
+    if not value or any(c.isspace() for c in value):
+        raise LiveError(SIGN_IN)
+    return value
+
+
+def _cache_fresh(cached, stamp, *, lead=0):
+    # Monotonic time can stop during suspend while Google's clock keeps ticking.
+    return bool(cached and cached[0] == stamp
+                and cached[1] - lead > time.monotonic()
+                and cached[3] - lead > time.time())
+
+
+def _schedule_refresh():
+    global _refreshing
+    with _token_lock:
+        if _refreshing:
+            return
+        try:
+            stamp = ADC.stat().st_mtime_ns
+        except OSError:
+            return
+        gen = _cache_gen
+        _refreshing = True
+
+    def refresh():
+        global _cached, _refreshing
+        try:
+            value = _fetch_access_token()
+            with _token_lock:
+                if gen == _cache_gen:
+                    try:
+                        current_stamp = ADC.stat().st_mtime_ns
+                    except OSError:
+                        return
+                    if current_stamp == stamp:
+                        _cached = (stamp, time.monotonic() + TOKEN_TTL, value, time.time() + TOKEN_TTL)
+        except Exception:
+            # Best-effort pre-warm; the next real request will retry or surface the error.
+            pass
+        finally:
+            with _token_lock:
+                _refreshing = False
+
+    Thread(target=refresh, daemon=True, name="gemini-live-refresh").start()
+
+
+def prewarm_token():
+    """Refresh the cached token in the background if missing, expired, or expiring soon."""
+    try:
+        stamp = ADC.stat().st_mtime_ns
+    except OSError:
+        return
+    with _token_lock:
+        fresh = _cache_fresh(_cached, stamp, lead=TOKEN_REFRESH_LEAD)
+    if not fresh:
+        _schedule_refresh()
 
 
 def token():
-    global _cached
+    global _cached, _cache_gen
     with _token_lock:
         try:
             stamp = ADC.stat().st_mtime_ns
         except OSError:
             raise LiveError(SIGN_IN) from None
-        # Monotonic time can stop during suspend while Google's clock keeps ticking.
-        if (_cached and _cached[0] == stamp and _cached[1] > time.monotonic()
-                and _cached[3] > time.time()):
-            return _cached[2]
+        if _cache_fresh(_cached, stamp):
+            value = _cached[2]
+            expiring = not _cache_fresh(_cached, stamp, lead=TOKEN_REFRESH_LEAD)
+        else:
+            value = None
+            expiring = False
+    if value is not None:
+        if expiring:
+            _schedule_refresh()
+        return value
+    with _token_lock:
         try:
-            value = gcloud("print-access-token")
-        except _RefreshUnavailable:
-            time.sleep(.4)
-            value = gcloud("print-access-token")
-        if not value or any(c.isspace() for c in value):
-            raise LiveError(SIGN_IN)
-        _cached = stamp, time.monotonic() + 2700, value, time.time() + 2700
+            stamp = ADC.stat().st_mtime_ns
+        except OSError:
+            raise LiveError(SIGN_IN) from None
+        if _cache_fresh(_cached, stamp):
+            return _cached[2]
+        value = _fetch_access_token()
+        _cache_gen += 1
+        _cached = (stamp, time.monotonic() + TOKEN_TTL, value, time.time() + TOKEN_TTL)
         return value
 
 
@@ -350,7 +433,9 @@ class LiveSession:
         except TimeoutError:
             self.cancel()
             raise LiveError(FAILED) from None
-        if not text or any(ord(c) < 32 and c not in "\n\t" for c in text):
+        if not text:
+            raise LiveNoSpeech("No speech detected.")
+        if any(ord(c) < 32 and c not in "\n\t" for c in text):
             raise LiveError("Gemini Live returned no usable transcript.")
         # Never pass speculative interim captions off as a verbatim transcript.
         return text, text

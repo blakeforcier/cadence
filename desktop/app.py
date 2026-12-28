@@ -383,6 +383,8 @@ class Cadence(Turns, QWidget):
         self.agy.setWordWrap(True)
         provider = self.settings.value("provider", "live" if self.pref("live", False) else "local")
         self.provider.setCurrentIndex(max(0, self.provider.findData(provider)))
+        if provider == "live":
+            gemini_live.prewarm_token()
         self.provider.currentIndexChanged.connect(self.provider_changed)
         self.tray = QSystemTrayIcon(app.windowIcon(), self)
         self.tray.setToolTip(f"Cadence · {self.shortcut_badge.text()}")

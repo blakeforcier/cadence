@@ -155,6 +155,8 @@ class Transcriber:
                                             words)
                 return text, raw, ("Gemini Live" if recording.live else
                                    "Antigravity" if provider == "antigravity" else "Gemini API")
+            except gemini_live.LiveNoSpeech:
+                return "", "", "No speech detected"
             except (gemini_live.LiveError, gemini.GeminiError, antigravity_acp.AntigravityError) as exc:
                 status = f"{exc} Used on-device transcription."
         text = self.local(recording.pcm, auto, words)

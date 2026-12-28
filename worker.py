@@ -5,6 +5,7 @@ import json
 from queue import Queue
 import sys
 from threading import Thread
+import time
 from gi.repository import GLib
 
 import engine
@@ -45,6 +46,22 @@ class Worker:
         self.loop = GLib.MainLoop()
         Thread(target=self.consume, daemon=True).start()
 
+    def recheck_site(self, pid, timeout=0.9):
+        # Bound AT-SPI re-checks so a slow browser page cannot stall insertion.
+        deadline = time.monotonic() + timeout
+        for attempt in range(2):
+            remaining = deadline - time.monotonic()
+            if attempt and remaining <= 0.05:
+                break
+            future = self.sites.submit(websites.lookup, pid)
+            try:
+                host = future.result(timeout=max(0.05, remaining))
+            except TimeoutError:
+                return ""
+            if host:
+                return host
+        return ""
+
     def consume(self):
         while True:
             ident, audio, settings, prepared, editor = self.jobs.get()
@@ -78,10 +95,14 @@ class Worker:
                 # GNOME focus can stay on one window while Chrome changes sites.
                 if host:
                     # A temporarily empty accessibility tree is common during page updates.
-                    current = websites.lookup(context["pid"]) or websites.lookup(context["pid"])
+                    current = self.recheck_site(context["pid"])
                     if current != host:
                         warning = "Website changed or unavailable. Check the destination before inserting."
+                if not edit and text and text.strip():
+                    preferences.append_history(text, "cursor")
                 GLib.idle_add(send_result, ident, text, heard, warning, edit)
+            except engine.NoSpeechError:
+                GLib.idle_add(send, "discard", ident)
             except engine.EngineError as exc:
                 GLib.idle_add(lambda i=ident, msg=str(exc): send("error", i, message=msg))
             except Exception:
@@ -197,6 +218,13 @@ class Worker:
             return
         try:
             audio = self.recorder.finish(prepared) if settings.get("provider") == "live" else self.recorder.finish()
+        except engine.NoSpeechError:
+            if editor:
+                editor.cancel()
+            if prepared:
+                prepared.cancel()
+            send("discard", ident)
+            return
         except engine.EngineError as exc:
             if editor:
                 editor.cancel()
@@ -298,6 +326,8 @@ class Worker:
         GLib.idle_add(self.loop.quit)
 
     def run(self):
+        if preferences.load().get("provider") == "live":
+            gemini_live.prewarm_token()
         Thread(target=self.read, daemon=True).start()
         self.loop.run()
         if self.active is not None and self.prepared:

@@ -28,6 +28,12 @@ class WorkerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.worker = worker.Worker(FakeRecorder())
+        cls._history_patch = patch("worker.preferences.append_history")
+        cls._history_patch.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._history_patch.stop()
 
     def record(self, ident, nbytes=engine.RATE, action="stop"):
         self.worker.command(f"start {ident}")
@@ -346,3 +352,44 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(process.call_args.kwargs["draft"], "")
         send.assert_called_with("result", 44, text="A blue bag.", transcript="Change red to blue.",
                                 warning=None, edit=True)
+
+    def test_recheck_site_times_out_cleanly(self):
+        pending = Future()
+        with patch.object(self.worker.sites, "submit", return_value=pending):
+            self.assertEqual(self.worker.recheck_site(123, timeout=0.06), "")
+
+    @patch("worker.preferences.load", return_value={"provider": "local", "auto": False, "clean": True, "words": ""})
+    @patch("worker.send", return_value=False)
+    def test_no_speech_discards_silently(self, send, _prefs):
+        with patch.object(self.worker.recorder, "finish", side_effect=engine.NoSpeechError("No speech")):
+            self.record(70)
+        self.assertIn(("discard", 70), [call.args for call in send.call_args_list])
+        self.assertNotIn("error", [call.args[0] for call in send.call_args_list])
+
+        send.reset_mock()
+        with patch("worker.engine.process", side_effect=engine.NoSpeechError("No speech")):
+            self.record(71)
+            self.worker.jobs.join()
+            ctx = GLib.MainContext.default()
+            while ctx.pending():
+                ctx.iteration(False)
+        self.assertIn(("discard", 71), [call.args for call in send.call_args_list])
+        self.assertNotIn("error", [call.args[0] for call in send.call_args_list])
+
+
+class HistoryTests(unittest.TestCase):
+    def test_history_persistence_limit_and_permissions(self):
+        with TemporaryDirectory() as tmp:
+            history_path = Path(tmp) / "history.json"
+            with patch.object(preferences, "HISTORY", history_path):
+                for i in range(preferences.HISTORY_LIMIT + 5):
+                    preferences.append_history(f"Entry {i}", "cursor")
+                # Duplicate consecutive text updates the existing newest entry.
+                preferences.append_history(f"Entry {preferences.HISTORY_LIMIT + 4}", "quick")
+                items = preferences.load_history()
+                self.assertEqual(len(items), preferences.HISTORY_LIMIT)
+                self.assertEqual(items[0]["text"], f"Entry {preferences.HISTORY_LIMIT + 4}")
+                self.assertEqual(items[0]["kind"], "quick")
+                self.assertEqual(history_path.stat().st_mode & 0o777, 0o600)
+                preferences.clear_history()
+                self.assertEqual(preferences.load_history(), [])

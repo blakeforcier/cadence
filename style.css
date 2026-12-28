@@ -1,5 +1,6 @@
 window.cadence {
   --black: #000000;
+  --sidebar: #070a08;
   --card: #0d0f0e;
   --line: #282d2a;
   --control: #212522;
@@ -11,6 +12,56 @@ window.cadence {
   --ink: #021b0d;
   --green-muted: #102e1d;
   --green-text: #93f8b8;
+  --accent: var(--green);
+  --accent-hover: var(--green-hover);
+  --accent-ink: var(--ink);
+  --accent-muted: var(--green-muted);
+  --accent-muted-hover: #19452c;
+  --accent-text: var(--green-text);
+  --accent-border: #20432e;
+  --accent-border-strong: #3da364;
+  --accent-surface: #103622;
+  --accent-surface-2: #081a10;
+  --accent-selected-bg: #091e11;
+  --accent-select: #19623b;
+  --accent-soft-text: #bfdbca;
+  --accent-chip-border: #265435;
+}
+
+window.cadence.theme-blue {
+  --accent: #80adf5; --accent-hover: #a6c7fb; --accent-ink: #08172f;
+  --accent-muted: #12243f; --accent-muted-hover: #1d355a; --accent-text: #adcaff;
+  --accent-border: #243f66; --accent-border-strong: #5386d6;
+  --accent-surface: #122949; --accent-surface-2: #081322; --accent-selected-bg: #0b182a;
+  --accent-select: #254f8f; --accent-soft-text: #c2d6f5; --accent-chip-border: #2b4c7a;
+}
+window.cadence.theme-lilac {
+  --accent: #c0a2ff; --accent-hover: #d6c3ff; --accent-ink: #1e1036;
+  --accent-muted: #261a3f; --accent-muted-hover: #362657; --accent-text: #d7c4ff;
+  --accent-border: #433066; --accent-border-strong: #8f6dd9;
+  --accent-surface: #2d1f4c; --accent-surface-2: #130c21; --accent-selected-bg: #170f28;
+  --accent-select: #5a3c96; --accent-soft-text: #d7cbf2; --accent-chip-border: #4f3978;
+}
+window.cadence.theme-mint {
+  --accent: #73dec0; --accent-hover: #9eead5; --accent-ink: #05211a;
+  --accent-muted: #0e2d25; --accent-muted-hover: #184237; --accent-text: #9fead5;
+  --accent-border: #1e4b40; --accent-border-strong: #3ea88e;
+  --accent-surface: #103a30; --accent-surface-2: #071c17; --accent-selected-bg: #09201b;
+  --accent-select: #1f6e5c; --accent-soft-text: #bee6dc; --accent-chip-border: #255a4d;
+}
+window.cadence.theme-rose {
+  --accent: #ff9eb6; --accent-hover: #ffbfd0; --accent-ink: #34101a;
+  --accent-muted: #351621; --accent-muted-hover: #4a2030; --accent-text: #ffc2d1;
+  --accent-border: #5a2839; --accent-border-strong: #cc5e7d;
+  --accent-surface: #401a28; --accent-surface-2: #1c0b12; --accent-selected-bg: #220d15;
+  --accent-select: #843650; --accent-soft-text: #f0cad4; --accent-chip-border: #692e42;
+}
+window.cadence.theme-amber {
+  --accent: #ffca77; --accent-hover: #ffdea8; --accent-ink: #2b1a02;
+  --accent-muted: #33240d; --accent-muted-hover: #473214; --accent-text: #ffda9c;
+  --accent-border: #573d17; --accent-border-strong: #cf943a;
+  --accent-surface: #3d2a0d; --accent-surface-2: #1a1206; --accent-selected-bg: #211607;
+  --accent-select: #825b1d; --accent-soft-text: #f0dcb8; --accent-chip-border: #66471b;
 }
 
 window.cadence, .cadence headerbar, .cadence headerbar:backdrop {
@@ -20,7 +71,7 @@ window.cadence, .cadence headerbar, .cadence headerbar:backdrop {
 }
 .cadence headerbar { border: none; box-shadow: none; padding: 7px 12px; }
 .cadence .brand { font-size: 18px; font-weight: 700; letter-spacing: -0.4px; }
-.cadence .local { color: var(--green-text); font-size: 13px; margin-right: 8px; }
+.cadence .local { color: var(--accent-text); font-size: 13px; margin-right: 8px; }
 .cadence .body { margin: 4px 22px 22px; }
 .cadence button { background: var(--control); color: #e6ece8; border: 0; box-shadow: none; border-radius: 11px; padding: 8px 13px; min-height: 21px; font-size: 14px; font-weight: 500; }
 .cadence button:hover { background: var(--hover); }
@@ -28,16 +79,17 @@ window.cadence, .cadence headerbar, .cadence headerbar:backdrop {
 .cadence button:disabled { opacity: .42; }
 .cadence button.flat, .cadence headerbar button { background: transparent; padding: 6px; min-width: 21px; }
 .cadence button.flat:hover, .cadence headerbar button:hover { background: var(--control); }
+.cadence button.flat:checked { background: var(--accent-muted); color: var(--accent-text); }
 .cadence .hero {
-  background: radial-gradient(ellipse at 33% 0%, #103622 0%, #081a10 55%, #070a08 100%);
-  border: 1px solid #20432e;
+  background: radial-gradient(ellipse at 33% 0%, var(--accent-surface) 0%, var(--accent-surface-2) 55%, #070a08 100%);
+  border: 1px solid var(--accent-border);
   border-radius: 21px;
   padding: 18px 18px 20px;
 }
 .cadence .state { font-size: 14px; color: #d7e9dc; font-weight: 500; }
 .cadence .timer { font-family: monospace; font-size: 14px; color: var(--secondary); }
-.cadence button.record { background: var(--green); color: var(--ink); border-radius: 26px; padding: 12px 20px; font-weight: 700; font-size: 16px; }
-.cadence button.record:hover { background: var(--green-hover); }
+.cadence button.record { background: var(--accent); color: var(--accent-ink); border-radius: 26px; padding: 12px 20px; font-weight: 700; font-size: 16px; }
+.cadence button.record:hover { background: var(--accent-hover); }
 .cadence button.record.live { background: #ff9d9f; color: #341619; }
 .cadence .key { background: alpha(black,.1); border-radius: 6px; padding: 4px 6px; font-size: 12px; font-weight: 500; }
 .cadence .draft { background: var(--black); border-radius: 20px; border: 1px solid var(--line); padding: 14px 17px 16px; }
@@ -45,19 +97,43 @@ window.cadence, .cadence headerbar, .cadence headerbar:backdrop {
 .cadence .count { font-size: 13px; color: var(--secondary); }
 .cadence separator { background: var(--line); min-height: 1px; }
 .cadence textview, .cadence textview text { color: var(--text); background: transparent; font-size: 18px; line-height: 1.4; }
-.cadence selection { background: #19623b; color: white; }
-.cadence :focus-visible { outline-color: var(--green); }
+.cadence selection { background: var(--accent-select); color: white; }
+.cadence :focus-visible { outline-color: var(--accent); }
 .cadence .placeholder { color: var(--secondary); font-size: 17px; }
 .cadence .placeholder .hint { font-size: 14px; color: #939e97; }
-.cadence button.accent { color: var(--green-text); background: var(--green-muted); }
-.cadence button.accent:hover { background: #19452c; }
-.cadence .notice { color: var(--green-text); font-size: 14px; }
+.cadence button.accent { color: var(--accent-text); background: var(--accent-muted); }
+.cadence button.accent:hover { background: var(--accent-muted-hover); }
+.cadence .notice { color: var(--accent-text); font-size: 14px; }
 .cadence popover contents { background: var(--card); border: 1px solid #3a423d; color: var(--text); border-radius: 16px; padding: 16px; }
 .cadence .detail { color: var(--secondary); font-size: 13px; }
-.cadence switch:checked { background: var(--green); }
-.cadence .cloud { color: var(--green-text); margin-right: 8px; }
+.cadence switch:checked { background: var(--accent); }
+.cadence .cloud { color: var(--accent-text); margin-right: 8px; }
 .cadence passwordentry { padding: 9px; border-radius: 9px; }
 .cadence .error { color: #ffbba9; }
+
+/* Recent dictation history */
+.cadence .history-drawer {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px 15px 13px;
+}
+.cadence .history-item {
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: #141715;
+}
+.cadence .history-item:hover { background: #1a1f1c; }
+.cadence .history-text { color: var(--text); font-size: 13px; line-height: 1.3; }
+.cadence .history-meta { color: var(--secondary); font-size: 11px; }
+.cadence .history-badge {
+  background: var(--accent-muted); color: var(--accent-text);
+  border-radius: 6px; padding: 2px 6px; font-size: 11px; font-weight: 600;
+}
+.cadence .history-empty { color: var(--secondary); font-size: 13px; padding: 10px 4px; }
+.cadence button.history-action {
+  padding: 4px 8px; min-height: 18px; font-size: 12px; border-radius: 8px;
+}
 
 /* Settings */
 window.cadence.settings {
@@ -66,7 +142,7 @@ window.cadence.settings {
   border-radius: 17px;
 }
 .settings .settings-nav {
-  background-color: var(--black);
+  background-color: var(--sidebar);
   border-right: 1px solid var(--line);
   padding: 0 13px 18px;
   min-width: 169px;
@@ -79,10 +155,10 @@ window.cadence.settings {
 }
 .settings button.nav-item image { color: var(--secondary); }
 .settings button.nav-item:hover { background: #151a17; }
-.settings button.nav-item:checked { background: var(--green-muted); color: var(--green-text); }
-.settings button.nav-item:checked image { color: var(--green); }
+.settings button.nav-item:checked { background: var(--accent-muted); color: var(--accent-text); }
+.settings button.nav-item:checked image { color: var(--accent); }
 .settings .autosave { color: var(--secondary); margin: 12px 10px 7px; font-size: 12px; }
-.settings .autosave image, .settings .privacy image { color: var(--green); }
+.settings .autosave image, .settings .privacy image { color: var(--accent); }
 .settings .page-header { padding: 21px 18px 19px 30px; }
 .settings .page-title { font-weight: 750; font-size: 26px; letter-spacing: -0.6px; }
 .settings windowcontrols { margin: 0; padding: 0; }
@@ -99,37 +175,37 @@ window.cadence.settings {
 .settings .setting-detail { color: var(--secondary); font-size: 13px; line-height: 1.27; }
 .settings .mic-title { font-size: 17px; font-weight: 700; }
 .settings .mic-card {
-  background: radial-gradient(ellipse at 10% 0%, #13432a 0%, #092213 45%, #050c08 100%);
-  border-radius: 18px; border: 1px solid #225337; padding: 16px 20px 13px;
+  background: radial-gradient(ellipse at 10% 0%, var(--accent-surface) 0%, var(--accent-surface-2) 45%, #050c08 100%);
+  border-radius: 18px; border: 1px solid var(--accent-border); padding: 16px 20px 13px;
 }
-.settings .mic-card .setting-detail { color: #bfdbca; }
-.settings button.primary { background: var(--green); color: var(--ink); font-weight: 700; }
-.settings button.primary:hover { background: var(--green-hover); }
+.settings .mic-card .setting-detail { color: var(--accent-soft-text); }
+.settings button.primary { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.settings button.primary:hover { background: var(--accent-hover); }
 .settings button.soft, .settings button.provider-link { background: var(--control); color: #e6ede9; }
 .settings button.soft:hover, .settings button.provider-link:hover { background: var(--hover); }
 .settings button.provider-link { padding: 8px 11px; }
 .settings button.provider-link image:last-child { color: #b8c2bc; }
 .settings switch { min-width: 40px; min-height: 22px; background: #434943; border: 0; padding: 2px; }
-.settings switch:checked { background: var(--green); }
+.settings switch:checked { background: var(--accent); }
 .settings switch slider { background: var(--text); border-radius: 50%; min-width: 19px; min-height: 19px; border: none; }
-.settings switch:checked slider { background: var(--ink); }
+.settings switch:checked slider { background: var(--accent-ink); }
 .settings .provider-panel, .settings .padded { padding: 17px; }
-.settings .provider-panel.selected { background: #091e11; border-color: #3da364; }
-.settings .provider-icon { background: var(--card); border: 1px solid #363f39; border-radius: 13px; padding: 9px; color: var(--green-text); }
-.settings button.current:disabled { color: var(--green-text); background: transparent; opacity: 1; }
+.settings .provider-panel.selected { background: var(--accent-selected-bg); border-color: var(--accent-border-strong); }
+.settings .provider-icon { background: var(--card); border: 1px solid #363f39; border-radius: 13px; padding: 9px; color: var(--accent-text); }
+.settings button.current:disabled { color: var(--accent-text); background: transparent; opacity: 1; }
 .settings .provider-panel button.soft { min-width: 62px; }
-.settings .provider-panel button.link { padding: 4px; color: var(--green-text); background: transparent; }
+.settings .provider-panel button.link { padding: 4px; color: var(--accent-text); background: transparent; }
 .settings .provider-panel button.flat { color: #c0c9c3; font-size: 13px; }
 .settings .privacy { margin: 6px 5px 0; }
 .settings entry, .settings passwordentry { background: var(--black); border: 1px solid #424a45; color: var(--text); padding: 9px 12px; border-radius: 10px; }
-.settings entry:focus-within, .settings passwordentry:focus-within { border-color: var(--green); outline-color: var(--green); box-shadow: none; }
+.settings entry:focus-within, .settings passwordentry:focus-within { border-color: var(--accent); outline-color: var(--accent); box-shadow: none; }
 .settings .keycap { border-radius: 7px; border: 1px solid #414843; border-bottom-width: 2px; padding: 4px 9px; background: var(--control); color: #e0e8e3; font-weight: 600; font-size: 13px; }
 .settings .feedback { margin: 0 30px 15px; padding: 8px 12px; background: var(--control); border-radius: 10px; }
 .settings .empty { padding: 45px 12px; border: 1px dashed #3c443f; border-radius: 15px; }
-.settings .empty image { color: var(--green); margin-bottom: 4px; }
+.settings .empty image { color: var(--accent); margin-bottom: 4px; }
 
-.settings .term { padding: 7px 11px; background: var(--green-muted); border: 1px solid #265435; color: var(--green-text); border-radius: 18px; }
-.settings .term:hover { background: #1b482d; }
+.settings .term { padding: 7px 11px; background: var(--accent-muted); border: 1px solid var(--accent-chip-border); color: var(--accent-text); border-radius: 18px; }
+.settings .term:hover { background: var(--accent-muted-hover); }
 .settings flowboxchild { padding: 0; }
 .settings .demo {
   background: radial-gradient(ellipse at 65% 135%, #19442b 0%, #09180f 50%, #030604 100%);
@@ -167,20 +243,20 @@ window.cadence.settings {
 
 /* Writing styles */
 .settings .style-scope {
-  background: linear-gradient(110deg, #103320, #06100a);
-  border: 1px solid #205134; padding: 16px; border-radius: 16px;
+  background: linear-gradient(110deg, var(--accent-surface), var(--accent-surface-2));
+  border: 1px solid var(--accent-border); padding: 16px; border-radius: 16px;
 }
-.settings .style-scope > box > image { color: var(--green); }
-.settings .style-scope .setting-detail { color: #bfdbca; }
-.settings .add-site > button { background: var(--green); color: var(--ink); font-weight: 650; }
-.settings .add-site > button:hover { background: var(--green-hover); }
+.settings .style-scope > box > image { color: var(--accent); }
+.settings .style-scope .setting-detail { color: var(--accent-soft-text); }
+.settings .add-site > button { background: var(--accent); color: var(--accent-ink); font-weight: 650; }
+.settings .add-site > button:hover { background: var(--accent-hover); }
 .settings .app-picker { padding: 6px; }
 .settings .app-picker row { padding: 8px; border-radius: 8px; }
-.settings .app-picker row:hover { background: var(--green-muted); }
+.settings .app-picker row:hover { background: var(--accent-muted); }
 .settings .style-controls {
   background: var(--card); padding: 17px; border-radius: 16px; border: 1px solid var(--line);
 }
 .settings .style-result {
-  color: var(--green-text); background: var(--green-muted); padding: 12px 15px;
+  color: var(--accent-text); background: var(--accent-muted); padding: 12px 15px;
   border-radius: 12px; font-size: 15px;
 }

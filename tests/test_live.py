@@ -209,3 +209,51 @@ class IdentityTests(unittest.TestCase):
             live.ADC.unlink()
             with self.assertRaises(live.LiveError):
                 live.token()
+
+    def test_expiring_token_refreshes_in_background(self):
+        done = Event()
+
+        def fake_gcloud(action):
+            if done.is_set():
+                return "fresh"
+            if fake_gcloud.calls == 0:
+                fake_gcloud.calls += 1
+                return "initial"
+            done.set()
+            return "fresh"
+
+        fake_gcloud.calls = 0
+        with patch("gemini_live.gcloud", side_effect=fake_gcloud) as cli, \
+                patch("time.time", return_value=1000.0) as wall, \
+                patch("time.monotonic", return_value=500.0) as mono:
+            self.assertEqual(live.token(), "initial")
+            # Advance into the 5-minute pre-refresh lead window.
+            wall.return_value += live.TOKEN_TTL - live.TOKEN_REFRESH_LEAD + 10
+            mono.return_value += live.TOKEN_TTL - live.TOKEN_REFRESH_LEAD + 10
+            # Returns the still-valid token immediately while pre-refreshing.
+            self.assertEqual(live.token(), "initial")
+            self.assertTrue(done.wait(2))
+            deadline = time.monotonic() + 2
+            while live._refreshing and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(live.token(), "fresh")
+            self.assertEqual(cli.call_count, 2)
+
+    def test_clear_token_discards_stale_background_refresh(self):
+        entered = Event()
+        release = Event()
+
+        def slow_gcloud(action):
+            entered.set()
+            release.wait(2)
+            return "stale"
+
+        with patch("gemini_live.gcloud", side_effect=slow_gcloud):
+            live.prewarm_token()
+            self.assertTrue(entered.wait(2))
+            live._clear_token()
+            release.set()
+            deadline = time.monotonic() + 2
+            while live._refreshing and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertIsNone(live._cached)
