@@ -205,6 +205,9 @@ class Windows(QAbstractNativeEventFilter):
             self.api.GetWindowThreadProcessId(wintypes.HWND(hwnd), ct.byref(pid))
             return pid.value, hwnd
 
+    def clipboard_version(self):
+        return self.api.GetClipboardSequenceNumber()
+
     def paste(self):
         if self.modifiers_down():
             return False
@@ -397,6 +400,10 @@ class Mac:
             for win in windows or ():
                 if win.get(cg.kCGWindowOwnerPID) == pid and win.get(cg.kCGWindowLayer) == 0:
                     return pid, win[cg.kCGWindowNumber]
+
+    def clipboard_version(self):
+        import AppKit
+        return AppKit.NSPasteboard.generalPasteboard().changeCount()
 
     def paste(self):
         cg = self.cg

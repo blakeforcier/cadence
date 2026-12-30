@@ -6,7 +6,7 @@ import sys
 from threading import Thread
 import time
 
-from PySide6.QtCore import QTimer, QTextBoundaryFinder
+from PySide6.QtCore import QMimeData, QTimer, QTextBoundaryFinder
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QApplication
 
@@ -14,6 +14,39 @@ import engine
 import gemini_live
 import writing
 from desktop import integration, models, speech
+
+
+def clipboard_snapshot(clipboard):
+    """Detach supported content before Qt replaces the system clipboard."""
+    mime = clipboard.mimeData()
+    if not mime:
+        return clipboard.text()
+    files, image = mime.hasUrls(), mime.hasImage()
+    if not files and not image:
+        return clipboard.text() if mime.hasText() or not mime.formats() else None
+    if files and image:
+        return None
+    saved = QMimeData()
+    limit = 32 * 1024 * 1024
+    if image:
+        pixels = clipboard.image()
+        if pixels.isNull() or pixels.sizeInBytes() > limit:
+            return None
+        saved.setImageData(pixels.copy())
+    else:
+        # Don't turn a pending Windows move into a copy.
+        for fmt in mime.formats():
+            if "preferred dropeffect" in fmt.lower():
+                effect = bytes(mime.data(fmt))
+                if len(effect) != 4 or int.from_bytes(effect, "little") != 1:
+                    return None
+        urls = mime.urls()
+        if not urls or any(not url.isValid() for url in urls):
+            return None
+        if sum(len(url.toEncoded()) + 2 for url in urls) > limit:
+            return None
+        saved.setUrls(urls)
+    return saved
 
 
 def count_steps(text):
@@ -36,6 +69,7 @@ def worker(callback, task):
 
 class Turns:
     def init_turns(self):
+        self.clipboard_pending = None
         self.recent = self.test = self.media = self.capture = None
         self.info = {}
         self.style = writing.normalize({})
@@ -536,10 +570,23 @@ class Turns:
                 self.insert_reason = "Multiple lines. Cadence could not verify an editable text field."
                 return False
         clipboard = QApplication.clipboard()
-        old, mime = clipboard.text(), clipboard.mimeData()
-        if text and self.pref("restore") and mime and (mime.hasImage() or mime.hasUrls()):
-            self.insert_reason = "The clipboard contains an image or files. Use Copy to replace it."
-            return False
+        version = self.native.clipboard_version
+        initial = version()
+        old = None
+        if text and self.pref("restore"):
+            # Back-to-back dictations share the original snapshot until the
+            # clipboard changes independently or the last timer restores it.
+            pending = self.clipboard_pending
+            if pending and pending[0] == initial:
+                old = pending[1]
+            else:
+                try:
+                    old = clipboard_snapshot(clipboard)
+                except (RuntimeError, TypeError, MemoryError):
+                    old = None
+            if old is None:
+                self.insert_reason = "Cadence could not preserve your clipboard. Use Copy to replace it."
+                return False
         if previous:
             self.insert_reason = "Cadence could not verify the previous insertion."
             if not info.get("field") or "\n" in previous or len(previous.encode("utf-16-le")) > 1024:
@@ -553,6 +600,9 @@ class Turns:
                 return False
         if not text:
             return self.native.erase() if previous else False
+        if version() != initial or self.native.target() != self.destination:
+            self.insert_reason = "The clipboard or destination changed before paste."
+            return False
         self.insert_reason = "Paste was blocked. Check focus, permissions and shortcut keys."
         # Windows can return CRLF for a clipboard string supplied with LF.
         def still_ours():
@@ -562,14 +612,23 @@ class Turns:
         if not still_ours():
             self.insert_reason = "The clipboard was busy. Try inserting again."
             return False
-        if self.native.target() != self.destination or not self.native.paste():
-            if self.pref("restore") and still_ours():
-                clipboard.setText(old)
-            return False
-        if self.pref("restore") and old != text:
-            def restore():
-                if still_ours():
+        pending = (version(), old)
+        self.clipboard_pending = pending if old is not None and old != text else None
+
+        def restore():
+            if self.clipboard_pending is not pending:
+                return
+            self.clipboard_pending = None
+            if version() == pending[0] and still_ours() and version() == pending[0]:
+                if isinstance(old, QMimeData):
+                    clipboard.setMimeData(old)
+                else:
                     clipboard.setText(old)
+
+        if self.native.target() != self.destination or not self.native.paste():
+            restore()
+            return False
+        if self.clipboard_pending:
             QTimer.singleShot(650, restore)
         return True
 

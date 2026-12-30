@@ -151,7 +151,7 @@ class Options(QDialog):
             page.addWidget(self.login)
         page.addWidget(self.check("pause", "Pause supported media while recording"))
         page.addWidget(self.owner.paste)
-        page.addWidget(self.check("restore", "Restore previous plain text after pasting"))
+        page.addWidget(self.check("restore", "Restore clipboard after pasting"))
         page.addWidget(self.check("selection", "Edit selected text by voice in supported apps"))
         page.addStretch()
         mic = QPushButton("Test mic")

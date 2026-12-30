@@ -50,9 +50,26 @@ def context(target, sites, selection=True):
         return {"unavailable": True}
 
 
+def _t3(info):
+    return info.get("app", "").lower() in ("com.t3tools.t3code", "t3 code.exe", "t3code.exe")
+
+
 def snapshot(target, sites, selection=True):
     result = Future()
-    Thread(target=lambda: result.set_result(context(target, sites, selection)), daemon=True).start()
+
+    def capture():
+        first = context(target, sites, selection)
+        # Electron can publish its accessibility tree just after the shortcut.
+        # Never adopt a different known field or selection on the second read.
+        if _t3(first) and not first.get("password") and not first.get("text_field"):
+            time.sleep(.05)
+            current = context(target, sites, selection)
+            if not matches(first, current):
+                current["unavailable"] = True
+            first = current
+        result.set_result(first)
+
+    Thread(target=capture, daemon=True).start()
     return result
 
 
@@ -81,8 +98,10 @@ def recheck(target, before, selection):
     # Retry an incomplete accessibility response once, never a positive
     # mismatch or protected field. Do not replay any paste or keystrokes.
     keys = ("app", "host", "field")
-    if (not current.get("password") and before.get("field") and
-            any(before.get(k) and not current.get(k) for k in keys) and
+    missing = any(before.get(k) and not current.get(k) for k in keys)
+    if _t3(before) and before.get("text_field") and not current.get("text_field"):
+        missing = True
+    if (not current.get("password") and before.get("field") and missing and
             not any(before.get(k) and current.get(k) and before[k] != current[k] for k in keys) and
             before.get("selected", "") == current.get("selected", "")):
         time.sleep(.05)

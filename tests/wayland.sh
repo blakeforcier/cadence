@@ -1,6 +1,7 @@
 #!/bin/bash
 # Exercise the production key binding and output in a separate headless GNOME.
 set -euo pipefail
+if [[ -n ${CADENCE_TEST_CLIPBOARD:-} || -n ${CADENCE_TEST_T3:-} ]]; then export CADENCE_TEST_FALLBACK=1; fi
 if [[ -n ${CADENCE_TEST_FALLBACK:-} ]]; then export CADENCE_TEST_LIVE=1; fi
 cd "$(dirname "$0")/.."
 root="$PWD"
@@ -129,6 +130,7 @@ if ! dbus-run-session -- bash -eu -c '
         if [ -S "$XDG_RUNTIME_DIR/cadence-test" ]; then break; fi
         sleep .1
     done
+    if [[ -n ${CADENCE_TEST_CLIPBOARD:-} ]]; then export GTK_IM_MODULE=gtk-im-context-simple; fi
     python3 "$CADENCE_TARGET"
 ' > "$tmp/log" 2>&1; then
     tail -50 "$tmp/log"
@@ -154,6 +156,9 @@ if [[ -n ${CADENCE_TEST_ANTIGRAVITY:-} ]]; then
     grep 'Cadence live update verified' "$tmp/log"
 fi
 grep 'Wayland test passed' "$tmp/log"
+if [[ -n ${CADENCE_TEST_CLIPBOARD:-} ]]; then
+    grep 'Cadence clipboard verified' "$tmp/log"
+fi
 if [[ -n ${CADENCE_TEST_SITES:-} ]]; then
     grep 'Cadence recording tone verified Formal' "$tmp/log"
     grep 'Cadence recording tone verified Personal' "$tmp/log"

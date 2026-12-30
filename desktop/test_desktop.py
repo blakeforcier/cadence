@@ -802,6 +802,70 @@ class WindowTests(unittest.TestCase):
             self.assertIn("clipboard", w.review.reason.text())
             self.native.paste.assert_not_called()
 
+    def test_t3_refreshes_incomplete_editor_identity(self):
+        for name in ("com.t3tools.T3Code", "T3 Code.exe"):
+            ready = dict(app=name, field="prompt", text_field=True)
+            with patch.object(integration, "context", side_effect=[dict(app=name), ready]):
+                found = integration.snapshot((400, 111), False).result(2)
+                self.assertEqual(found, ready)
+            with patch.object(integration, "context", side_effect=[dict(ready, text_field=False), ready]):
+                self.assertEqual(integration.recheck((400, 111), ready, True), ready)
+            with patch.object(integration, "context", side_effect=[dict(app=name, field="other"), ready]):
+                self.assertTrue(integration.snapshot((400, 111), False).result(2)["unavailable"])
+
+    def test_clipboard_restore_and_new_copy(self):
+        from PySide6.QtCore import QMimeData, QUrl
+        from PySide6.QtGui import QImage
+        w = self.window
+        self.native.target.return_value = w.destination = (400, 111)
+        for case in ("image", "files", "new_copy", "failed_paste", "cut"):
+            with self.subTest(case=case), patch.object(app.QApplication, "clipboard") as get, \
+                    patch("desktop.turns.QTimer.singleShot") as timer:
+                cb, original = get.return_value, QMimeData()
+                cb.mimeData.return_value = original
+                pixels = QImage(12, 10, QImage.Format_ARGB32)
+                pixels.fill(0xff00ff00)
+                urls = [QUrl("file:///test/example.txt")]
+                if case in ("files", "cut"):
+                    original.setUrls(urls)
+                    if case == "cut":
+                        original.setData('application/x-qt-windows-mime;value="Preferred DropEffect"',
+                                         b"\x02\x00\x00\x00")
+                else:
+                    original.setImageData(pixels)
+                    cb.image.return_value = pixels
+                self.native.clipboard_version.return_value = 1
+                self.native.paste.return_value = case != "failed_paste"
+
+                def write(text):
+                    self.native.clipboard_version.return_value += 1
+                    cb.text.return_value = text
+                    original.clear()
+
+                cb.setText.side_effect = write
+                self.assertEqual(w.insert("first", {}), case not in ("cut", "failed_paste"))
+                if case == "cut":
+                    cb.setText.assert_not_called()
+                    continue
+                if case == "image":
+                    self.assertTrue(w.insert("second", {}))
+                    timer.call_args_list[0].args[1]()
+                    cb.setMimeData.assert_not_called()
+                if case == "new_copy":
+                    # Another app copied the same words with new formatting.
+                    self.native.clipboard_version.return_value += 1
+                if case != "failed_paste":
+                    timer.call_args.args[1]()
+                if case == "new_copy":
+                    cb.setMimeData.assert_not_called()
+                    continue
+                cb.setMimeData.assert_called_once()
+                saved = cb.setMimeData.call_args.args[0]
+                if case == "files":
+                    self.assertEqual(saved.urls(), urls)
+                else:
+                    self.assertEqual(saved.imageData(), pixels)
+
     def test_cleanup_error_still_needs_review(self):
         w = self.window
         self.native.target.return_value = w.destination = (400, 111)

@@ -12,6 +12,55 @@ const HOTKEY = 'cadence-dictate';
 const CANCEL = 'cadence-cancel';
 const CLIP = St.ClipboardType.CLIPBOARD;
 
+// Preserve a portable representation in GNOME memory, never in the worker,
+// logs or a temporary file. Leave cut operations and ambiguous data alone.
+function saveClipboard(cb, selection, type, done) {
+    const types = cb.get_mimetypes(CLIP) ?? [];
+    const files = types.includes('text/uri-list');
+    const image = types.some(t => t.startsWith('image/'));
+    if (types.some(t => /gnome-copied-files|cutselection|portal\.filetransfer/i.test(t)) ||
+        (files && image)) {
+        done(null);
+        return;
+    }
+    if (!files && !image) {
+        cb.get_text(CLIP, (_, old) => {
+            done(old === null && types.length ? null : () => cb.set_text(CLIP, old ?? ''));
+        });
+        return;
+    }
+    const mime = files ? 'text/uri-list' :
+        ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp'].find(t => types.includes(t));
+    if (!mime) {
+        done(null);
+        return;
+    }
+
+    // Read one extra byte to distinguish a complete snapshot from truncation.
+    const limit = 32 * 1024 * 1024;
+    const output = Gio.MemoryOutputStream.new_resizable();
+    const cancel = new Gio.Cancellable();
+    const timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1500, () => {
+        cancel.cancel();
+        done(null);
+        return GLib.SOURCE_REMOVE;
+    });
+    selection.transfer_async(type, mime, limit + 1, output, cancel, (source, result) => {
+        if (cancel.is_cancelled())
+            return;
+        GLib.source_remove(timer);
+        let bytes = null;
+        try {
+            if (source.transfer_finish(result) && output.close(null) &&
+                output.get_data_size() > 0 && output.get_data_size() <= limit)
+                bytes = output.steal_as_bytes();
+        } catch {
+            // An application can withdraw its clipboard offer during transfer.
+        }
+        done(bytes ? () => cb.set_content(CLIP, mime, bytes) : null);
+    });
+}
+
 // Mutter reports character offsets, not UTF-16 indices. Retain only the
 // selection and a short boundary on each side for checking the destination.
 function field() {
@@ -34,6 +83,21 @@ function field() {
 function sameField(a, b) {
     return a && b && a.focus === b.focus && a.start === b.start &&
         a.left === b.left && a.right === b.right && a.selected === b.selected;
+}
+
+// T3's Wayland editor can leave Shell's surrounding text missing or stale
+// after an input-method reset. Ask Mutter to republish the current snapshot
+// before reading either endpoint, including before deciding to edit a selection.
+function refreshT3Prompt(win) {
+    const im = Main.inputMethod;
+    if (win.get_wm_class() !== 'com.t3tools.T3Code' || !im.currentFocus ||
+        privateInput() || im.content_purpose === Clutter.InputContentPurpose.TERMINAL)
+        return null;
+    im.request_surrounding();
+    // Two empty editors can share the same Wayland focus and text. Use the
+    // caret location, when Shell exposes it, only to veto a changed target.
+    const caret = im._cursorRect;
+    return {focus: im.currentFocus, caret: caret?.height > 0 ? {x: caret.x, y: caret.y} : null};
 }
 
 // No global Ctrl+Z. Replacements require the exact inserted text and cursor.
@@ -208,6 +272,7 @@ export default class Dictation {
             Main.notify('Cadence', 'Finish processing the previous recordings first.');
             return;
         }
+        const prompt = refreshT3Prompt(win);
         const base = field();
         const previous = this._recent;
         const prior = previous?.base && previous.window === win && !previous.undone &&
@@ -233,7 +298,7 @@ export default class Dictation {
         this._pressed = GLib.get_monotonic_time();
         this._active = ++this._seq;
         this._jobs.set(this._active, {window: win, moved: false, id: this._active,
-            base, prior, edit, app});
+            base, prior, edit, app, prompt});
         Main.wm.allowKeybinding(CANCEL, Shell.ActionMode.NORMAL);
         this._refresh(true);
         this._send('start', this._active, context);
@@ -373,18 +438,32 @@ export default class Dictation {
         }
         const terminal = /terminal|kitty|alacritty|wezterm|ghostty|tilix|konsole|kgx|ptyxis/i
             .test(job.window.get_wm_class() ?? '');
+        const prompt = refreshT3Prompt(job.window);
+        const before = job.prompt?.caret;
+        const after = prompt?.caret;
+        const moved = before && after && (before.x !== after.x || before.y !== after.y);
+        if (!job.confirmed && (job.prompt?.focus !== prompt?.focus || moved)) {
+            job.warning = 'The T3 Code prompt or cursor moved. Check the destination before inserting.';
+            this._review(job);
+            return;
+        }
         const now = field();
         // GTK text views may expose NORMAL with no MULTILINE hint. A native
         // text commit supplies the entire string without generating Enter.
         const im = Main.inputMethod;
         const textField = im.content_purpose === Clutter.InputContentPurpose.NORMAL ||
             (im.content_hints & Clutter.InputContentHintFlags.MULTILINE);
-        // XWayland and Electron apps without text-input-v3 expose no currentFocus
-        // or surrounding text. When the same non-terminal window stayed focused,
-        // clipboard paste (Ctrl+V) inserts newlines literally without sending Enter.
-        const clipboardFallback = !im.currentFocus && !job.base && !now;
+        // Apps without surrounding text (XWayland or Electron text-input-v3)
+        // return null for both job.base and now. When the same non-terminal
+        // window stayed focused with a normal/multiline purpose, commit() and
+        // Ctrl+V both insert newlines literally without sending Enter.
+        const noSurrounding = !job.base && !now;
+        const safePurpose = !im.currentFocus || textField;
         if (!job.confirmed && /[\r\n]/.test(job.text) &&
-            (terminal || (!clipboardFallback && (!sameField(job.base, now) || !textField)))) {
+            (terminal || !safePurpose || (!noSurrounding && !sameField(job.base, now)))) {
+            console.log(`Cadence multiline review: class=${job.window.get_wm_class() ?? ''} ` +
+                `focus=${Boolean(im.currentFocus)} base=${Boolean(job.base)} now=${Boolean(now)} ` +
+                `purpose=${im.content_purpose} hints=${im.content_hints} same=${Boolean(sameField(job.base, now))}`);
             job.warning = 'Multiple lines. Cadence could not confirm the same editable field.';
             this._review(job);
             return;
@@ -422,35 +501,54 @@ export default class Dictation {
             return;
         }
         // XWayland and clients without text-input support require a paste.
-        // Leave non-text clipboard data alone and never send Enter.
-        const cb = St.Clipboard.get_default();
-        const types = cb.get_mimetypes(CLIP) ?? [];
-        if (types.some(t => t.startsWith('image/') || t === 'text/uri-list')) {
-            job.warning = 'The clipboard contains an image or files. Copy the result to replace it.';
-            job.copyOnly = true;
-            this._review(job);
-            return;
-        }
         if (this._modifiersHeld()) {
             this._waitForRelease(job);
             return;
         }
+        this._paste(job, terminal);
+    }
+
+    _paste(job, terminal) {
         this._inserting = job;
-        cb.get_text(CLIP, (_, old) => {
-            if (job !== this._inserting)
+        const cb = St.Clipboard.get_default();
+        const selection = global.display.get_selection();
+        const type = Meta.SelectionType.SELECTION_CLIPBOARD;
+        // Track ownership during both reads and writes. Comparing text alone
+        // can overwrite a newer copy with the same text or a different format.
+        let changes = 0;
+        const watch = selection.connect('owner-changed', (_selection, kind) => {
+            if (kind === type)
+                changes++;
+        });
+        saveClipboard(cb, selection, type, restore => {
+            if (job !== this._inserting) {
+                selection.disconnect(watch);
                 return;
-            if (!this._safe(job) || (old === null && types.length)) {
+            }
+            if (!restore || changes || !this._safe(job) || Main.inputMethod.currentFocus) {
+                selection.disconnect(watch);
                 this._inserting = null;
-                job.warning = !this._safe(job) ? 'Focus changed before paste.' :
-                    'Cadence could not preserve your clipboard.';
+                job.warning = !restore ? 'Cadence could not preserve your clipboard. Copy to replace it.' :
+                    changes ? 'The clipboard changed before paste.' : 'Focus changed before paste.';
+                job.copyOnly = !restore;
                 this._review(job);
                 return;
             }
             if (this._modifiersHeld()) {
+                selection.disconnect(watch);
                 this._waitForRelease(job);
                 return;
             }
             cb.set_text(CLIP, job.text);
+            // set_text should have taken ownership exactly once. Don't risk
+            // pasting an old screenshot or a different application's copy.
+            if (changes !== 1) {
+                selection.disconnect(watch);
+                this._inserting = null;
+                job.warning = 'Clipboard unavailable. Try inserting again.';
+                this._review(job);
+                return;
+            }
             const keys = terminal
                 ? [Clutter.KEY_Control_L, Clutter.KEY_Shift_L, Clutter.KEY_v]
                 : [Clutter.KEY_Control_L, Clutter.KEY_v];
@@ -459,15 +557,14 @@ export default class Dictation {
             for (const key of keys.reverse())
                 this._keyboard.notify_keyval(GLib.get_monotonic_time(), key, Clutter.KeyState.RELEASED);
             GLib.timeout_add(GLib.PRIORITY_DEFAULT, 450, () => {
-                cb.get_text(CLIP, (_cb, text) => {
-                    if (text === job.text)
-                        cb.set_text(CLIP, old ?? '');
-                    if (this._inserting === job) {
-                        this._offer(job, null, '', job.text, '');
-                        this._inserting = null;
-                        this._next();
-                    }
-                });
+                selection.disconnect(watch);
+                if (changes === 1)
+                    restore();
+                if (this._inserting === job) {
+                    this._offer(job, null, '', job.text, '');
+                    this._inserting = null;
+                    this._next();
+                }
                 return GLib.SOURCE_REMOVE;
             });
         });
@@ -639,6 +736,7 @@ export default class Dictation {
             style_class: 'cadence-card', reactive: true});
         this._card = card;
         const app = job.window.get_wm_class() ?? 'original app';
+        console.log(`Cadence review (${app}): ${job.warning ?? 'none'}`);
         card.add_child(new St.Label({text: `Dictation for ${app}`, style_class: 'cadence-card-title'}));
         if (job.warning) {
             const notice = new St.Label({text: job.warning});

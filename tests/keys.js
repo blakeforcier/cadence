@@ -11,6 +11,32 @@
         };
         const updated = false;
         const handle = this._message.bind(this);
+        // Corrupt only the Shell cache. Mutter still has the actual editor
+        // snapshot and can supply it on request, as on a Wayland IM reset.
+        const t3 = GLib.getenv('CADENCE_TEST_T3');
+        if (t3) {
+            const im = Main.inputMethod;
+            const stale = text => {
+                im._surroundingText = text;
+                im._surroundingTextCursor = im._surroundingTextAnchor = text?.length ?? null;
+            };
+            const begin = this._begin.bind(this);
+            this._begin = edit => {
+                if (t3 === 'start')
+                    stale(null);
+                begin(edit);
+            };
+            const insert = this._insert.bind(this);
+            this._insert = job => {
+                if (t3 === 'start')
+                    im.request_surrounding();
+                if (t3 === 'finish' || t3 === 'stale')
+                    stale(t3 === 'finish' ? null : 'old value');
+                insert(job);
+                if (this._card && t3 === 'switch' && job.warning?.includes('T3 Code prompt'))
+                    GLib.file_set_contents(GLib.build_filenamev([GLib.get_home_dir(), 'reviewed-switch']), '1');
+            };
+        }
         let peak = 0;
         let maxExpansion = 0;
         let verified = false;
