@@ -33,6 +33,12 @@ _string = _fn(_cf, 'CFStringCreateWithCString', P, P, C.c_char_p, U)
 _str_id = _fn(_cf, 'CFStringGetTypeID', C.c_ulong)()
 _url_id = _fn(_cf, 'CFURLGetTypeID', C.c_ulong)()
 _ax_id = _fn(_ax, 'AXUIElementGetTypeID', C.c_ulong)()
+_value_id = _fn(_ax, 'AXValueGetTypeID', C.c_ulong)()
+_value = _fn(_ax, 'AXValueGetValue', C.c_bool, P, I, P)
+_array_id = _fn(_cf, 'CFArrayGetTypeID', C.c_ulong)()
+_count = _fn(_cf, 'CFArrayGetCount', C.c_long, P)
+_at = _fn(_cf, 'CFArrayGetValueAtIndex', P, P, C.c_long)
+_perform = _fn(_ax, 'AXUIElementPerformAction', I, P, P)
 _trusted = _fn(_ax, 'AXIsProcessTrusted', C.c_bool)
 _create = _fn(_ax, 'AXUIElementCreateApplication', P, I)
 _timeout = _fn(_ax, 'AXUIElementSetMessagingTimeout', I, P, C.c_float)
@@ -64,6 +70,13 @@ class _AX(ExitStack):
         if not ref:
             return None
         kind = _type(ref)
+        if name == 'AXWindows' and kind == _array_id:
+            return [_at(ref, i) for i in range(_count(ref))]
+        if name == 'AXSelectedTextRange' and kind == _value_id:
+            span = (C.c_long * 2)()
+            if _value(ref, 4, C.byref(span)) and span[1] == 0:  # kAXValueCFRangeType
+                return span[0]
+            return None
         if name in ('AXFocusedWindow', 'AXFocusedUIElement', 'AXWindow', 'AXParent'):
             if kind != _ax_id:
                 raise RuntimeError
@@ -83,20 +96,41 @@ def _matches(win, number):
     return bool(win and _window and not _window(win, C.byref(n)) and n.value == number)
 
 
-# Keep one reference so repeated AX copies can be compared by CFEqual.
+def raise_window(target):
+    """Bring back the exact window even when another window of the app is active."""
+    if not _trusted() or not _window:
+        return
+    with objc.autorelease_pool(), _AX() as ax:
+        root = ax.own(_create(target[0]))
+        if not root:
+            return
+        _timeout(root, 0.25)
+        for win in ax.attr(root, 'AXWindows') or ():
+            if win and _type(win) == _ax_id and _matches(win, target[1]):
+                _timeout(win, 0.25)
+                _perform(win, ax.own(_string(None, b'AXRaise', 0x08000100)))
+                return
+
+
+# Checking an alternative destination must not invalidate the original field.
 _focus_lock = threading.Lock()
-_last, _serial = None, 0
+_fields, _serial = {}, 0
 
 
-def _field(obj):
-    global _last, _serial
+def _field(target, obj):
+    global _serial
     with _focus_lock:
-        if not _last or not _equal(_last, obj):
-            if _last:
-                _release(_last)
-            _last = _retain(obj)
+        last, serial = _fields.pop(target, (None, None))
+        if not last or not _equal(last, obj):
+            if last:
+                _release(last)
+            last = _retain(obj)
             _serial += 1
-        return str(_serial)
+            serial = str(_serial)
+        _fields[target] = last, serial
+        if len(_fields) > 8:
+            _release(_fields.pop(next(iter(_fields)))[0])
+        return serial
 
 
 def _host(ax, win, obj):
@@ -137,7 +171,7 @@ def window_icon(target):
         return None
 
 
-def context(target, sites=False, selection=False):
+def context(target, sites=False, selection=False, caret=False):
     result = dict(app='', host='', password=False, selected='', field='')
     try:
         with objc.autorelease_pool(), _AX() as ax:
@@ -162,13 +196,16 @@ def context(target, sites=False, selection=False):
             if obj and not _matches(ax.attr(obj, 'AXWindow', True) or win, number):
                 return result
             if obj:
-                result['field'] = _field(obj)
+                result['field'] = _field(target, obj)
                 role = ax.attr(obj, 'AXRole')
                 sub = ax.attr(obj, 'AXSubrole', True)
                 if ('AXSecureTextField' in (role, sub)
                         or ax.attr(obj, 'AXProtectedContent', True)):
                     result['password'] = True
                 result['text_field'] = role == 'AXTextArea' and not result['password']
+                if caret and not result['password'] and role in ('AXTextArea', 'AXTextField'):
+                    result['single_line'] = role == 'AXTextField'
+                    result['caret'] = ax.attr(obj, 'AXSelectedTextRange')
                 if selection and role and not result['password']:
                     if _secure():
                         result['password'] = True

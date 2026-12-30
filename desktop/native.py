@@ -196,6 +196,8 @@ class Windows(QAbstractNativeEventFilter):
         owner = wintypes.DWORD()
         self.api.GetWindowThreadProcessId(wintypes.HWND(hwnd), ct.byref(owner))
         if owner.value == pid:
+            if self.api.IsIconic(wintypes.HWND(hwnd)):
+                self.api.ShowWindowAsync(wintypes.HWND(hwnd), 9)  # SW_RESTORE
             self.api.SetForegroundWindow(wintypes.HWND(hwnd))
 
     def target(self):
@@ -388,7 +390,9 @@ class Mac:
         import AppKit
         app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(target[0])
         if app:
+            from desktop import mac_bridge
             app.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
+            mac_bridge.raise_window(target)
 
     def target(self):
         app = self.workspace.frontmostApplication()

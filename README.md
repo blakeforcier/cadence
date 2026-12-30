@@ -73,8 +73,21 @@ Give Gmail a professional tone and keep Messages casual. Choose the color of the
 
 1. Put the cursor in a text field. Hold **F10**, speak, then release. For hands-free recording, tap **F10** once to start and again to finish.
 2. The pill shows the destination app icon when available, the speech provider, tone and timer. A thin green line marks the active display while recording. The edges and the timer pill brighten gently as you speak and fade during pauses. The animation follows microphone volume without changing the recorded audio. Click ✓ to finish or × to cancel. After you finish, **Finalizing…** means Cadence is waiting for the transcript. **Styling…** means the local writing model is rewriting it. Red signals an error. **Esc** cancels while recording. Clips shorter than half a second are discarded.
-3. Stay in the original window for automatic insertion. Review what was inserted and send it yourself. You can start another recording while the previous one is processing. Cadence processes recordings in order.
-4. Multiline prompts insert automatically when Cadence can verify the original text field. For multiline prompts in terminals or unverified fields, window changes, or incomplete cleanup, a review card explains why insertion paused. Choose **Insert** to refocus the original window when available, **Copy**, or **Discard**.
+3. Check the result and send it yourself. You can start another recording while the previous one is processing. Cadence processes recordings in order.
+
+### Choose where dictation goes
+
+On Ubuntu, open **Settings → Shortcuts → Insert dictation**.
+
+| Mode | When you switch windows while speaking |
+| --- | --- |
+| **Follow cursor** | Use the field and writing style of the app or website where you stop. The pill updates as you switch. |
+| **Original window** | Return to the starting window when you stop and insert at the original cursor. You can look through notes in other windows while speaking. |
+| **Review on switch** | Show a review card if you finish in another window. This is the default for new installations. |
+
+Cadence checks the destination again before inserting. If the original prompt has changed, the window has closed or the destination cannot be verified, the card lets you **Copy** or **Discard** the result. When available, use **Insert here** for the current field or **Original** to return to the starting window. If only the starting window is available, choose **Insert**.
+
+Voice edits stay with the original text. **Original window** and **Review on switch** keep the writing style from where you started. Multiline prompts insert automatically in supported fields. Multiline terminal input and incomplete cleanup still require review.
 
 ## Ubuntu top bar
 
@@ -105,7 +118,7 @@ Open **Settings → Writing styles**. Use **Default style** for all apps, or cho
 
 Turn on **Remember across apps** in the pill to use the current tone and emoji level for future dictations on this computer. The pair saves immediately, even if you cancel. Personal instructions still come from the destination. Turn the switch off to restore your usual rules on the next recording.
 
-In **Settings → Writing styles**, select a saved style and enable **Remember tone and emojis across apps** to start with that pair. Alternatively, choose **Remember separately for each app or website** to save changes from the pill to the original app or exact Chrome website. If Cadence can’t identify the destination, those changes apply to one recording. Only one memory option can be on at a time. Turning both off stops new saves and keeps your existing app and website rules.
+In **Settings → Writing styles**, select a saved style and enable **Remember tone and emojis across apps** to start with that pair. Alternatively, choose **Remember separately for each app or website** to save changes from the pill to the app or exact Chrome website shown by the current style. In **Follow cursor**, moving to another destination loads its own choices. If Cadence can’t identify the destination, those changes apply to one recording. Only one memory option can be on at a time. Turning both off stops new saves and keeps your existing app and website rules.
 
 Chrome may briefly show an ellipsis while Cadence checks the website rule. Tone selection is available for new dictation with **Clean up dictation** on. Explicit voice edits still show **Edit**. Click the tone icon in **Settings → Overlay** to open **Writing styles** and change a saved preference.
 
@@ -115,9 +128,9 @@ Chrome may briefly show an ellipsis while Cadence checks the website rule. Tone 
 
 **Chrome websites** · Choose **Add site** and select **Gmail** (`mail.google.com`) or **Google Messages** (`messages.google.com`), or paste another website address. Each website starts with a copy of the Chrome style or the default. Change its tone, emojis and personal instructions independently. Matching uses the exact hostname across accounts and tabs. A different subdomain needs its own rule. Removing a website rule restores the browser style.
 
-When you have website rules or **Remember separately for each app or website** is on, Cadence checks Chrome’s active web document locally through Ubuntu’s AT-SPI accessibility interface when you start new dictation and checks the hostname again before returning the result. No browser extension is needed. Only the hostname is used for matching. Paths, queries and page contents are excluded from the rules. If the site cannot be identified, the browser style applies, then the default. If an identified site changes or becomes unavailable while processing, Cadence shows the result for review. Keep the cursor in the same field until insertion.
+When you have website rules or **Remember separately for each app or website** is on, Cadence checks Chrome’s active web document locally through Ubuntu’s AT-SPI accessibility interface when you start new dictation and checks the hostname again before returning the result. With **Follow cursor**, Cadence also checks when you enter Chrome, about once a second while recording in Chrome, and when you stop. No browser extension is needed. Only the hostname is used for matching. Paths, queries and page contents are excluded from the rules. If the site cannot be identified, the browser style applies, then the default. If an identified site changes or becomes unavailable while processing, Cadence shows the result for review. Keep the cursor in the same field until insertion.
 
-F10 uses the app GNOME identifies when recording starts. Unrecognized windows and the clipboard shortcut use the default. The editor uses the Cadence app rule when configured. Styles require **Dictation → Clean up dictation** and apply to the final message. Live captions, explicit voice edits and the original transcript remain independent.
+For example, start speaking in a code editor and finish in Gmail with **Follow cursor**. Cadence applies your Gmail rule to the entire message. Without one, it uses the Chrome rule, then the default. Unrecognized windows and the clipboard shortcut use the default. The editor uses the Cadence app rule when configured. Styles require **Dictation → Clean up dictation** and apply to the final message. Live captions, explicit voice edits and the original transcript remain independent.
 
 Style preferences are saved locally. Cadence applies them with the on-device editor, including for Gemini Live. The selected provider still receives its usual transcription inputs. App IDs, website names, sample messages and personal instructions stay on the computer. Cloud dictation can take a little longer when a rewrite is requested. The initial **As spoken** settings add no extra model call.
 
@@ -237,7 +250,9 @@ Run `python3 -m unittest discover -s tests` for the engine, API and worker tests
 
 Use `CADENCE_TEST_CLIPBOARD=image tests/wayland.sh` to test multiline paste and PNG restoration without native text input. Replace `image` with `files` to verify file lists or `race` to check that a newer copy wins. These checks use an isolated GNOME clipboard.
 
-For the T3 Code prompt checks, run `CADENCE_TEST_T3=start tests/wayland.sh`. Use `finish` or `stale` instead of `start` for missing or stale surrounding text at insertion, and `switch` to verify that moving between two empty editors triggers review. The tests use a disposable GTK window with T3 Code’s application ID.
+Run `CADENCE_TEST_SITES=follow tests/wayland.sh` to start in a test editor, move into Chrome, switch between two sites with identical page titles, and check the final tone, emoji level and personal instructions.
+
+For the T3 Code prompt checks, run `CADENCE_TEST_T3=start tests/wayland.sh`. Use `finish` or `stale` for missing or stale surrounding text at insertion. Use `switch` for two empty editors, `away` for a different window, `return` for switching back and `here` for the **Insert here** action. With cursor following enabled, `follow` and `follow-switch` test switching windows and fields during recording, `late` tests switching after stop, and `unverified` checks that an unknown destination requires review. Use `original` or `original-app` to test returning from two reference windows, and `original-changed` or `original-closed` to check review when the original cursor moves or the window closes. These tests use disposable GTK windows. The T3 cases use the T3 Code application ID.
 
 ## Components
 

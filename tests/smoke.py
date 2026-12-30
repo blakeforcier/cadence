@@ -337,6 +337,10 @@ class DesktopTest(unittest.TestCase):
         pause.set_active(False)
         self.assertFalse(preferences.load()["pause_media"])
         pause.set_active(True)
+        self.assertEqual(dialog.destination.get_selected_item().get_string(), "Review on switch")
+        for index, value in enumerate(("follow", "original", "review")):
+            dialog.destination.set_selected(index)
+            self.assertEqual(preferences.load()["destination"], value)
         self.assertIsNone(dialog.mic)
         with patch("preferences.save", side_effect=OSError) as save:
             dialog.switches["clean"].set_active(False)
@@ -431,7 +435,9 @@ class DesktopTest(unittest.TestCase):
         w.toggle()
         wait_for(lambda: len(w.recorder.pcm) > 12000)
         w.finish()
-        self.assertIn("No speech", w.notice.get_text())
+        # Silent recordings finish quietly, just like the global shortcut.
+        self.assertEqual(w.phase, "idle")
+        self.assertEqual(w.notice.get_text(), "")
         self.assertFalse(w.text())
 
     def test_draft(self):

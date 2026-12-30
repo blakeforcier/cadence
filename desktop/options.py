@@ -100,6 +100,15 @@ class Options(QDialog):
                                      1 if self.owner.pref("tapOnly", False) else 0)
         self.gesture.currentIndexChanged.connect(self.change_gesture)
         page.addLayout(combine(QLabel("Recording mode"), self.gesture))
+        self.destination = QComboBox()
+        for value, label in (("review", "Review on switch"), ("follow", "Follow cursor"),
+                             ("original", "Original window")):
+            self.destination.addItem(label, value)
+        self.destination.setCurrentIndex(max(0, self.destination.findData(self.store.value("destination", "review"))))
+        self.destination.currentIndexChanged.connect(
+            lambda _: self.store.setValue("destination", self.destination.currentData()))
+        page.addLayout(combine(QLabel("Insert dictation"), self.destination))
+        page.addWidget(note("Follow cursor uses the field and writing style where you stop. Original window returns to where you started."))
         if sys.platform == "win32":
             page.addWidget(note("Right Alt is dedicated to dictation when selected. Use Left Alt for menus and shortcuts. If your keyboard uses AltGr, choose another key."))
         elif sys.platform == "darwin":

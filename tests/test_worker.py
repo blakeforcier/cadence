@@ -108,8 +108,89 @@ class WorkerTests(unittest.TestCase):
             self.record(31, action="cancel")
         send.assert_any_call("cloud", 31, provider="local", appearance=dict(
             style, tone="As spoken", emojis="As spoken", tones=list(worker.writing.TONES),
-            recordingMode="both", captionLines=6))
+            recordingMode="both", captionLines=6, destination="review"))
         send.assert_called_with("discard", 31)
+
+    @patch("worker.send")
+    def test_destination_per_recording(self, send):
+        with TemporaryDirectory() as folder, patch("preferences.CONFIG", Path(folder) / "prefs"):
+            for saved, expected in (({"follow_cursor": True}, "follow"),
+                                    ({"follow_cursor": False}, "review"),
+                                    ({"destination": "original"}, "original"),
+                                    ({"destination": "invalid"}, "review")):
+                preferences.save(saved)
+                self.worker.command("start 32")
+                self.assertEqual(send.call_args.kwargs["appearance"]["destination"], expected)
+                self.worker.command("cancel 32")
+
+    @patch("worker.send")
+    @patch("worker.engine.process", return_value=("Thanks", "Thanks", None))
+    def test_style_uses_verified_stop_app_only_in_follow_mode(self, process, send):
+        start = {"tone": "Concise", "emojis": "Light", "note": "Start"}
+        end = {"tone": "Personal", "emojis": "Moderate", "note": "Finish"}
+        for mode in ("original", "review", "follow"):
+            settings = dict(destination=mode, clean=True, auto=False, words="",
+                            app_styles={"t3-code.desktop": start, "google-chrome.desktop": end})
+            with patch("worker.preferences.load", return_value=settings), patch("worker.websites.lookup") as lookup:
+                self.worker.command('start 43 {"appId":"t3-code.desktop","pid":100}')
+                self.worker.command('focus 43 {"appId":"notes.desktop","pid":101}')
+                expected = "As spoken" if mode == "follow" else "Concise"
+                self.assertEqual(send.call_args.kwargs["appearance"]["tone"], expected)
+                self.worker.recorder.pcm.extend(bytes(engine.RATE))
+                self.worker.command('stop 43 {"appId":"google-chrome.desktop","pid":102}')
+                self.worker.jobs.join()
+                self.assertEqual(process.call_args.kwargs["style"], end if mode == "follow" else start)
+                lookup.assert_not_called()
+
+    @patch("worker.send")
+    def test_follow_remembers_choices_separately_and_keeps_voice_edits_at_origin(self, send):
+        with TemporaryDirectory() as folder, patch("preferences.CONFIG", Path(folder) / "prefs"):
+            preferences.save(dict(destination="follow", remember_tones=True))
+            self.worker.command('start 44 {"appId":"notes.desktop","pid":10}')
+            self.worker.command('tone 44 "Formal"')
+            self.worker.command('focus 44 {"appId":"chat.desktop","pid":11}')
+            self.assertEqual(send.call_args.kwargs["appearance"]["tone"], "As spoken")
+            self.worker.command('emojis 44 "Expressive"')
+            self.worker.command('focus 44 {"appId":"notes.desktop","pid":10}')
+            view = send.call_args.kwargs["appearance"]
+            self.assertEqual((view["tone"], view["emojis"]), ("Formal", "As spoken"))
+            self.worker.command("cancel 44")
+            self.assertEqual(preferences.load()["app_styles"]["chat.desktop"]["emojis"], "Expressive")
+            self.worker.command('start 45 {"appId":"notes.desktop","text":"draft","edit":true}')
+            self.worker.command('focus 45 {"appId":"chat.desktop","pid":11}')
+            self.assertEqual(self.worker.settings["context"]["appId"], "notes.desktop")
+            self.worker.command("cancel 45")
+
+    @patch("worker.send", return_value=False)
+    @patch("worker.engine.process", return_value=("Thanks", "Thanks", None))
+    def test_follow_ignores_stale_site_and_rechecks_final_tab(self, process, send):
+        mail = dict(tone="Formal", emojis="None", note="Mail")
+        chat = dict(tone="Casual", emojis="Moderate", note="Chat")
+        settings = dict(clean=True, auto=False, words="", destination="follow",
+                        site_styles={"mail.example": mail, "chat.example": chat})
+        slow, current, final, check = [Future() for _ in range(4)]
+        slow.set_running_or_notify_cancel()
+        browser = '{"appId":"google-chrome.desktop","pid":17}'
+        ctx = GLib.MainContext.default()
+        with patch("worker.preferences.load", return_value=settings), patch.object(
+                self.worker.sites, "submit", side_effect=[slow, current, final, check]):
+            self.worker.command("start 46 " + browser)
+            self.worker.command('focus 46 {"appId":"notes.desktop","pid":18}')
+            self.worker.command("focus 46 " + browser)
+            current.set_result("mail.example")
+            slow.set_result("chat.example")
+            while ctx.pending():
+                ctx.iteration(False)
+            self.assertEqual(self.worker.site_host, "mail.example")
+            self.worker.recorder.pcm.extend(bytes(engine.RATE))
+            self.worker.command("stop 46 " + browser)
+            final.set_result("chat.example")
+            check.set_result("mail.example")
+            self.worker.jobs.join()
+            while ctx.pending():
+                ctx.iteration(False)
+            self.assertEqual(process.call_args.kwargs["style"], chat)
+            self.assertIn("Website changed", send.call_args.kwargs["warning"])
 
     @patch("worker.send")
     def test_one_time_emoji_level_and_media_setting(self, send):

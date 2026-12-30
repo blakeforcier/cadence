@@ -6,12 +6,13 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk, GLib, Gdk
 
 t3 = os.getenv("CADENCE_TEST_T3")
+original_mode = (t3 or "").startswith("original")
 loop = GLib.MainLoop()
-app = Gtk.Application(application_id="com.t3tools.T3Code" if t3 else "org.cadence.TestTarget")
+app = Gtk.Application(application_id="com.t3tools.T3Code" if t3 and t3 != "original-app" else "org.cadence.TestTarget")
 app.register()
 window = Gtk.ApplicationWindow(application=app, title="Cadence test")
 view = Gtk.TextView()
-if t3 == "switch":
+if t3 in ("switch", "follow-switch", "unverified"):
     fields = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
     other = Gtk.TextView()
     for widget in (view, other):
@@ -28,6 +29,59 @@ else:
     window.set_child(view)
 window.present()
 view.grab_focus()
+if original_mode:
+    # Preserve both sides of a real insertion point while browsing two other
+    # windows. No reference window is transient for the destination.
+    buf = view.get_buffer()
+    buf.set_text("Before.  After.")
+    buf.place_cursor(buf.get_iter_at_offset(8))
+    refs = []
+    for i in range(2):
+        ref = Gtk.ApplicationWindow(application=app, title=f"Reference {i}")
+        ref.set_child(Gtk.TextView())
+        refs.append(ref)
+
+    def visit(index):
+        # Leaving the original window hides the live preview. Wait until Shell
+        # has checked it before sending either window to the foreground.
+        if index == 0 and not (Path.home() / "preview-ready").exists():
+            return True
+        refs[index].present()
+        refs[index].get_child().grab_focus()
+        if index == 0:
+            GLib.timeout_add(450, visit, 1)
+        if index and t3 == "original-changed":
+            buf.place_cursor(buf.get_start_iter())
+        if index and t3 == "original-closed":
+            window.close()
+        return False
+
+    GLib.timeout_add(50, visit, 0)
+
+if t3 in ("return", "away", "follow", "here", "late"):
+    other_win = Gtk.ApplicationWindow(application=app, title="Other target", transient_for=window)
+    other = Gtk.TextView()
+    other_win.set_child(other)
+
+    def move_away():
+        marker = "finishing" if t3 == "late" else "preview-ready"
+        if not (Path.home() / marker).exists():
+            return True
+        other_win.present()
+        other.grab_focus()
+        if t3 == "return":
+            GLib.timeout_add(550, come_back)
+        return False
+
+    def come_back():
+        assert other_win.is_active()
+        other_win.close()
+        window.present()
+        view.grab_focus()
+        return False
+
+    GLib.timeout_add(50, move_away)
+
 clipboard_test = os.getenv("CADENCE_TEST_CLIPBOARD")
 if clipboard_test:
     clipboard = view.get_clipboard()
@@ -115,15 +169,29 @@ def changed(buf):
 
 
 view.get_buffer().connect("changed", changed)
+if t3 in ("follow", "follow-switch", "here"):
+    other.get_buffer().connect("changed", changed)
 GLib.timeout_add_seconds(14 if clipboard_test or t3 else 45, loop.quit)
-if t3 == "switch":
+review = t3 in ("switch", "away", "late", "unverified", "original-changed", "original-closed")
+if review:
     GLib.timeout_add(8200, loop.quit)
 loop.run()
 if os.getenv("CADENCE_TEST_SHORTCUTS"):
     assert (Path.home() / "shortcut-ok").exists()
 text = view.get_buffer().props.text
-if t3 == "switch":
-    assert not text and not other.get_buffer().props.text
+if original_mode:
+    assert refs[1].is_active() if t3 == "original-closed" else window.is_active()
+    assert (Path.home() / "stopped-away").exists()
+    assert all(not ref.get_child().get_buffer().props.text for ref in refs)
+    assert text.startswith("Before. ") and text.endswith(" After."), repr(text)
+    text = text[8:-7]
+if t3 == "return":
+    assert (Path.home() / "returned").exists()
+if t3 in ("follow", "follow-switch", "here"):
+    assert not text
+    text = other.get_buffer().props.text
+if review:
+    assert not text and (original_mode or not other.get_buffer().props.text)
     assert (Path.home() / "reviewed-switch").exists()
     print("Cadence held the result for a different empty field")
 else:
@@ -140,7 +208,7 @@ elif os.getenv("CADENCE_TEST_TONE"):
         "tone": "Personal", "emojis": "Moderate", "note": ""}
 elif os.getenv("CADENCE_TEST_LIVE"):
     expected = "Wikipedia local test\nSecond paragraph." if os.getenv("CADENCE_TEST_FALLBACK") else "Wikipedia live test"
-    if t3 != "switch":
+    if not review:
         assert text == expected, repr(text)
     from gi.repository import GdkPixbuf
 

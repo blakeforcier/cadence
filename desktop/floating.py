@@ -333,19 +333,22 @@ class Overlay(QWidget):
         self.provider.setPixmap(icon.pixmap(24, 24))
         self.provider.setAccessibleName(name)
         self.provider.setToolTip(name)
-        self.destination.hide()
-        if sys.platform in ("win32", "darwin") and self.owner.destination and integration.bridge:
-            image = integration.bridge.window_icon(self.owner.destination)
-            if image is not None and not image.isNull():
-                self.destination.setPixmap(QPixmap.fromImage(image))
-                self.destination.setToolTip("Dictation destination")
-                self.destination.show()
+        self.set_destination(self.owner.destination)
         self.stop.show()
         self.cancel.show()
         self.label.setText("Edit · 0:00" if self.owner.editing else "0:00")
         if self.owner.pref("border"):
             self.show()
         self.style_changed()
+
+    def set_destination(self, target):
+        self.destination.hide()
+        if sys.platform in ("win32", "darwin") and target and integration.bridge:
+            image = integration.bridge.window_icon(target)
+            if image is not None and not image.isNull():
+                self.destination.setPixmap(QPixmap.fromImage(image))
+                self.destination.setToolTip("Dictation destination")
+                self.destination.show()
 
     def thinking(self):
         for item in (self.stop, self.cancel, self.tone, self.chooser):
@@ -425,14 +428,18 @@ class Review(Float):
         self.text.setWordWrap(True)
         self.panel(self.text)
         self.insert = action("Insert", lambda: owner.review_action("insert"))
+        self.here = action("Insert here", lambda: owner.review_action("here"))
         self.raw = action("Copy transcript", lambda: owner.review_action("raw"))
-        self.panel(self.insert, action("Copy", lambda: owner.review_action("copy")),
+        self.panel(self.here, self.insert, action("Copy", lambda: owner.review_action("copy")),
                    self.raw, action("Editor", lambda: owner.review_action("editor")),
                    action("Discard", lambda: owner.review_action("discard")))
 
-    def start(self, monitor, text, raw, reason):
+    def start(self, monitor, text, raw, reason, here=False):
         self.reason.setText(reason)
         self.text.setText(text[:170] + ("…" if len(text) > 170 else ""))
         self.raw.setVisible(raw != text)
         self.insert.setEnabled(True)
+        self.here.setVisible(here)
+        self.here.setEnabled(True)
+        self.insert.setText("Original" if here else "Insert")
         self.place(monitor)

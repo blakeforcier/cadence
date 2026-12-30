@@ -45,7 +45,11 @@ cat >> "$app/worker.py" <<'PY'
 import os
 if os.getenv("CADENCE_TEST_LIVE") or os.getenv("CADENCE_TEST_TONE"):
     from contextlib import nullcontext
+    case = os.getenv("CADENCE_TEST_T3", "")
+    destination = ("original" if case.startswith("original") else
+                   "follow" if case in ("follow", "follow-switch", "late", "unverified") else "review")
     preferences.save({"provider": "live", "live_project": "cadence-test",
+                      "destination": destination,
                       "remember_tones": bool(os.getenv("CADENCE_TEST_TONE")),
                       "app_styles": {"org.cadence.TestTarget.desktop": {"emojis": "None"}}})
     class Simulated:
@@ -79,9 +83,14 @@ if os.getenv("CADENCE_TEST_LIVE") or os.getenv("CADENCE_TEST_TONE"):
             return "Wikipedia Personal thanks"
         engine.revise = rewrite
 elif os.getenv("CADENCE_TEST_SITES"):
-    preferences.save({"remember_tones": True})
+    follow = os.getenv("CADENCE_TEST_SITES") == "follow"
+    preferences.save({"remember_tones": True, "destination": "follow", "site_styles": {
+        "mail.example.test": {"tone": "Formal", "emojis": "None"},
+        "messages.example.test": {"tone": "Personal", "emojis": "Moderate", "note": "Friendly"}
+    }} if follow else {"remember_tones": True})
     def simulated(audio, mode, **kwargs):
-        tone = kwargs["style"]["tone"]
+        style = kwargs["style"]
+        tone = "/".join(style[k] for k in ("tone", "emojis", "note")) if follow else style["tone"]
         return tone, tone, None
     engine.process = simulated
 elif os.getenv("CADENCE_TEST_EDITS"):
@@ -162,6 +171,9 @@ fi
 if [[ -n ${CADENCE_TEST_SITES:-} ]]; then
     grep 'Cadence recording tone verified Formal' "$tmp/log"
     grep 'Cadence recording tone verified Personal' "$tmp/log"
+    if [[ $CADENCE_TEST_SITES == follow ]]; then
+        grep 'Cadence started outside Chrome' "$tmp/log"
+    fi
 fi
 if [[ -n ${CADENCE_TEST_FALLBACK:-} ]]; then
     grep 'Cadence fallback notice verified' "$tmp/log"

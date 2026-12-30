@@ -33,11 +33,11 @@ def scope(info):
     return ("site_styles", host) if host else ("app_styles", info.get("app", ""))
 
 
-def context(target, sites, selection=True):
+def context(target, sites, selection=True, *, caret=False):
     if not target or not bridge:
         return {}
     try:
-        result = bridge.context(target, sites=sites, selection=selection)
+        result = bridge.context(target, sites=sites, selection=selection, caret=caret)
         if sys.platform == "win32":
             result["app"] = result.get("app", "").lower()
         result["host"] = websites.hostname(result.get("host", "")) if sites else ""
@@ -54,16 +54,18 @@ def _t3(info):
     return info.get("app", "").lower() in ("com.t3tools.t3code", "t3 code.exe", "t3code.exe")
 
 
-def snapshot(target, sites, selection=True):
+def snapshot(target, sites, selection=True, *, caret=False):
     result = Future()
 
     def capture():
-        first = context(target, sites, selection)
+        def read():
+            return context(target, sites, selection, caret=True) if caret else context(target, sites, selection)
+        first = read()
         # Electron can publish its accessibility tree just after the shortcut.
         # Never adopt a different known field or selection on the second read.
         if _t3(first) and not first.get("password") and not first.get("text_field"):
             time.sleep(.05)
-            current = context(target, sites, selection)
+            current = read()
             if not matches(first, current):
                 current["unavailable"] = True
             first = current
@@ -92,6 +94,8 @@ def matches(before, after):
 
 def recheck(target, before, selection):
     def read():
+        if before.get("pinned"):
+            return context(target, bool(before.get("host")), False, caret=True)
         return context(target, bool(before.get("host")), selection)
 
     current = read()
@@ -109,12 +113,22 @@ def recheck(target, before, selection):
     return current
 
 
-def supports_paragraphs(info):
+def editable(info):
     app = info.get("app", "").lower()
     terminal = any(name in app for name in ("terminal", "iterm", "wezterm", "powershell",
                    "cmd.exe", "pwsh.exe", "conhost", "mintty", "putty", "alacritty", "ghostty"))
-    return bool(app and not terminal and info.get("field") and info.get("text_field")
+    return bool(app and not terminal and info.get("field")
                 and not info.get("password") and not info.get("unavailable"))
+
+
+def supports_paragraphs(info):
+    return editable(info) and bool(info.get("text_field"))
+
+
+def supports_cursor(info):
+    """A stable native field and collapsed insertion point, never a selection."""
+    return bool(editable(info) and (info.get("text_field") or info.get("single_line"))
+                and not info.get("selected") and type(info.get("caret")) is int and info["caret"] >= 0)
 
 
 class Media:

@@ -1,4 +1,4 @@
-"""Recording, editor operations and verified delivery to the original window."""
+"""Recording, editor operations and verified delivery to a chosen field."""
 from collections import deque
 from types import SimpleNamespace
 import os
@@ -72,6 +72,7 @@ class Turns:
         self.clipboard_pending = None
         self.recent = self.test = self.media = self.capture = None
         self.info = {}
+        self.sites = False
         self.style = writing.normalize({})
         self.editing = self.quick = self.preview_running = False
         self.jobs = deque()
@@ -171,6 +172,13 @@ class Turns:
         if self.destination and self.destination[0] == os.getpid():
             self.destination = None
         self.external = bool(hotkey and self.destination)
+        self.route = (self.options.destination.currentData()
+                      if self.external and self.paste.isChecked() and not edit else "review")
+        self.style_target = self.destination
+        self.style_read = None
+        self.next_target_check = 0
+        self.next_site_check = 0
+        self.origin_ready = False
         self.last = self.recent if self.external and self.recent and self.recent["target"] == self.destination else None
         self.dismiss()
         if self.last and self.last["undone"]:
@@ -186,7 +194,8 @@ class Turns:
         self.style = writing.resolve(self.rules, self.info.get("app", ""))
         self.style.update(self.override)
         if self.external:
-            self.capture = integration.snapshot(self.destination, self.sites, self.selection)
+            self.capture = integration.snapshot(self.destination, self.sites, self.selection,
+                                                caret=self.route == "original")
         provider = self.provider.currentData()
         options = dict(provider=provider, clean=self.pref("clean"), auto=self.pref("auto", False), defer_live=self.external,
                        words=self.settings.value("words", ""), editing=self.editing,
@@ -225,6 +234,7 @@ class Turns:
         if not result or not self.recording or result[0] != self.turn:
             return
         self.info = result[1]
+        self.origin_ready = True
         if self.info.get("password"):
             self.stop(True)
             self.status.setText("Dictation canceled in a protected field.")
@@ -237,6 +247,41 @@ class Turns:
         if self.override and not self.editing and not self.pref("rememberAcross", False):
             self.remember()
         self.overlay.style_changed()
+
+    def follow_style(self, elapsed):
+        """Preview rules without reading selected text from reference windows."""
+        if not self.origin_ready or self.editing or elapsed < self.next_target_check:
+            return
+        self.next_target_check = elapsed + .2
+        target = self.native.target()
+        if not target or target[0] == os.getpid():
+            return
+        if self.style_read:
+            requested, future = self.style_read
+            if not future.done():
+                return
+            self.style_read = None
+            if requested == target:
+                info = future.result()
+                if not info.get("password") and not info.get("unavailable"):
+                    self.info = info
+                    self.style = writing.resolve(self.rules, info.get("app", ""), info.get("host", ""))
+                    self.style.update(self.override)
+                    self.overlay.style_changed()
+                else:
+                    self.info = {}
+                    self.overlay.tone.setEnabled(False)
+        changed = target != self.style_target
+        browser = self.info.get("app") in ("chrome.exe", "com.google.Chrome")
+        if changed or (elapsed >= self.next_site_check and (not self.info or (self.sites and browser))):
+            if changed:
+                self.overlay.menu(False)
+                self.overlay.set_destination(target)
+                self.style_target = target
+                self.info = {}
+                self.overlay.tone.setEnabled(False)
+            self.next_site_check = elapsed + 1
+            self.style_read = target, integration.snapshot(target, self.sites, False)
 
     def choose(self, key, value):
         if not self.recording or self.editing or not self.pref("clean"):
@@ -268,6 +313,9 @@ class Turns:
             self.rules[kind][place] = dict(self.style)
             integration.save(self.settings, self.rules)
             self.options.refresh((kind, place))
+            # This pair is now scoped to its app/site. One-time choices and
+            # the explicit across-apps override still travel with the turn.
+            self.override.clear()
 
     def finish_media(self):
         if self.media:
@@ -278,6 +326,8 @@ class Turns:
         rec = self.recording
         elapsed = time.monotonic() - self.started
         level = rec.drain()
+        if self.route == "follow":
+            self.follow_style(elapsed)
         if (elapsed >= .6 and self.turn_data["prepare_style"] and not self.editing
                 and not self.jobs and self.turn_data["provider"] == "live"):
             rec.prepare_style(self.turn_data, self.style)
@@ -305,6 +355,13 @@ class Turns:
     def stop(self, cancel=False):
         if not self.recording:
             return
+        # Snapshot at the stop gesture, before audio finalization or queueing.
+        # No delayed transcript is allowed to activate a different window.
+        target = end_capture = None
+        if not cancel and not self.editing and self.route == "follow":
+            target = self.native.target()
+            if target and target[0] != os.getpid():
+                end_capture = integration.snapshot(target, self.sites, False, caret=True)
         self.timer.stop()
         rec, self.recording = self.recording, None
         if self.native:
@@ -327,10 +384,14 @@ class Turns:
         if not useful:
             self.flush_finished()
             return
+        if (self.route == "original" and self.origin_ready and not self.editing
+                and integration.supports_cursor(self.info) and self.native.target() != self.destination):
+            self.native.focus(self.destination)
         selected = self.edit_cursor.selectedText().replace("\u2029", "\n")
         self.editor_input = (selected or self.draft_before) if self.editing and not self.external else ""
         # Snapshot each turn before another shortcut can change the UI state.
         job = SimpleNamespace(recording=rec, capture=self.capture, info=self.info, rules=self.rules,
+                              route=self.route, stop_target=target, end_capture=end_capture,
                               override=dict(self.override), last=self.last, explicit=self.explicit,
                               external=self.external, editor_input=self.editor_input, turn_data=self.turn_data,
                               destination=self.destination, quick=self.quick, draft_before=self.draft_before,
@@ -383,9 +444,17 @@ class Turns:
             if job.explicit and recent and not draft:
                 draft = recent
             warnings = []
+            # The starting snapshot owns edits. A newly focused selection
+            # must never become the subject of a rewrite or replacement.
+            destination_info = info
+            if not draft and job.route == "follow" and job.end_capture:
+                try:
+                    destination_info = job.end_capture.result(timeout=4)
+                except TimeoutError:
+                    destination_info = {}
             options = dict(job.turn_data, editing=bool(draft), on_style=lambda: self.styling.emit(job),
                            on_review=warnings.append)
-            style = writing.resolve(job.rules, info.get("app", ""), info.get("host", ""))
+            style = writing.resolve(job.rules, destination_info.get("app", ""), destination_info.get("host", ""))
             style.update(job.override)
             text, raw, status, follow = self.model.process(rec, options, style, draft, recent)
             # Fast transcription may finish before Windows sees the last
@@ -395,6 +464,14 @@ class Turns:
                 while self.native.modifiers_down() is True and time.monotonic() < deadline:
                     time.sleep(.02)
             replace = bool(recent and (follow or job.explicit) and not info.get("selected"))
+            if not (draft or follow) and job.route in ("follow", "original"):
+                if ((job.route == "follow" and not job.end_capture)
+                        or not integration.supports_cursor(destination_info)):
+                    warnings.append("Could not verify the insertion point. Check the destination.")
+                else:
+                    if job.route == "follow":
+                        job.destination = job.stop_target
+                    info = dict(destination_info, pinned=True)
             return dict(text=text, raw=text if draft or follow else raw, status=status,
                         info=info, previous=recent if replace else "", edited=bool(draft or follow),
                         review=" ".join(warnings))
@@ -478,7 +555,14 @@ class Turns:
                 if self.info and not self.info.get("unavailable"):
                     self.pending = dict(text=text, raw=raw, previous=previous,
                                         destination=self.destination, info=self.info)
-                    self.review.start(self.overlay.monitor, text, raw, self.insert_reason)
+                    target = self.native.target()
+                    if (target and target != self.destination and target[0] != os.getpid()
+                            and not previous and not self.info.get("selected")):
+                        here = integration.context(target, self.sites, False, caret=True)
+                        if integration.supports_cursor(here) and self.native.target() == target:
+                            self.pending["here"] = target, dict(here, pinned=True)
+                    self.review.start(self.overlay.monitor, text, raw, self.insert_reason,
+                                      here="here" in self.pending)
                     self.status.setText(self.insert_reason)
                     return
             self.append_draft(text, raw)
@@ -491,8 +575,11 @@ class Turns:
 
     def after_insert(self, text, raw, previous):
         if self.pref("toolbar") and not self.jobs:
+            # The caret has advanced. Undo verifies the actual inserted text.
+            info = dict(self.info)
+            info.pop("pinned", None)
             self.recent = dict(target=self.destination, text=text, raw=raw, current=text,
-                               original=previous or self.info.get("selected", ""), info=self.info,
+                               original=previous or self.info.get("selected", ""), info=info,
                                undone=False, show_raw=False)
             self.actions.start()
 
@@ -500,8 +587,17 @@ class Turns:
         item = self.pending
         if not item:
             return
+        if command == "here" and "here" in item:
+            self.destination, self.info = item["here"]
+            if self.insert(item["text"], self.info):
+                self.review_action("dismiss")
+                self.after_insert(item["text"], item["raw"], "")
+            else:
+                self.review.reason.setText(self.insert_reason)
+            return
         if command == "insert":
             self.review.insert.setEnabled(False)
+            self.review.here.setEnabled(False)
             if self.native.target() != item["destination"]:
                 self.native.focus(item["destination"])
             QTimer.singleShot(250, lambda: self.retry_insert(item))
@@ -528,6 +624,7 @@ class Turns:
         else:
             self.review.reason.setText(self.insert_reason)
             self.review.insert.setEnabled(True)
+            self.review.here.setEnabled(True)
 
     def append_draft(self, text, raw, original=""):
         cursor = self.draft.textCursor()
@@ -564,6 +661,10 @@ class Turns:
             reason = integration.mismatch(info, current)
             if reason:
                 self.insert_reason = reason
+                return False
+            if info.get("pinned") and (not integration.supports_cursor(current)
+                                       or current["caret"] != info["caret"]):
+                self.insert_reason = "The cursor moved or is no longer available."
                 return False
             if (not confirmed and ("\n" in text or "\r" in text) and
                     not (integration.supports_paragraphs(info) and integration.supports_paragraphs(current))):

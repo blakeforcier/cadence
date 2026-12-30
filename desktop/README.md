@@ -55,6 +55,18 @@ You can also start with a saved style in **Settings → Writing styles**. Select
 
 Website rules take precedence over app rules. When site rules or per-site memory are enabled, Cadence checks the active Chrome address through accessibility services and uses only the hostname for matching. If unavailable, the app or default style applies. Cleanup must be enabled for styles. Emoji levels depend on context and may produce no emoji.
 
+### Choose where to insert dictation
+
+With automatic paste enabled, open **Settings → Shortcuts → Insert dictation** on each computer.
+
+| Mode | What happens when you switch windows |
+| --- | --- |
+| **Review on switch** (default) | Keep the starting style and review the result if another window has focus. When available, **Insert here** uses the newly focused field and **Original** returns to the first window. |
+| **Follow cursor** | The pill follows the active app and previews its tone. The field focused when you stop determines the style for the entire message. Chrome tabs can each use a different website rule. |
+| **Original window** | Look at other windows while speaking. Cadence asks the system to bring back your starting window when you stop and keeps its writing style. |
+
+The two automatic modes require a supported text field and a verifiable cursor position. Cadence rechecks the window, field and cursor before pasting. If the app cannot report the position, the operating system blocks focus, or the cursor moves, review the text instead. Voice edits stay with the original text. The editor and copy-only shortcut keep their own behavior.
+
 ### Faster Gemini Live dictation
 
 **Finalizing…** means Cadence is waiting for the final transcript. **Styling…** means the on-device writing model is processing it. Two options in **Settings → Dictation** are on by default.

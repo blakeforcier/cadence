@@ -744,6 +744,108 @@ class WindowTests(unittest.TestCase):
             self.assertFalse(w.jobs)
             self.assertFalse(w.busy)
 
+    def routed_turn(self, mode, origin, end, *, last=None):
+        w = self.window
+        w.options.destination.setCurrentIndex(w.options.destination.findData(mode))
+        self.assertEqual(w.settings.value("destination"), mode)
+        first, second = (101, 1001), (102, 1002)
+        self.enterContext(patch("desktop.turns.worker"))
+        rec = self.enterContext(patch.object(speech, "Recording")).return_value
+        rec.stop.return_value = True
+        rec.live = None
+        self.enterContext(patch.object(integration, "context", side_effect=lambda target, *a, **kw:
+                                       dict(origin if target == first else end)))
+        process = self.enterContext(patch.object(w.model, "process", return_value=("Hello", "Hello", "Local", False)))
+        self.native.target.return_value = first
+        w.toggle(True)
+        w.got_context((w.turn, w.capture.result(2)))
+        self.native.target.return_value = second
+        if mode == "follow" and not w.editing:
+            w.follow_style(1)
+            w.style_read[1].result(2)
+            w.follow_style(1.5)
+        w.stop()
+        if last:
+            self.native.target.return_value = last
+        job = w.jobs[0]
+        data = w.process_turn(job)
+        return job, data, process
+
+    def test_follow_uses_stop_site_for_pill_and_final_style(self):
+        w = self.window
+        rules = integration.rules(w.settings)
+        rules["app_styles"]["start.exe"] = dict(tone="Formal", emojis="None")
+        message = dict(tone="Personal", emojis="Moderate", note="Friendly")
+        rules["site_styles"]["chat.example"] = message
+        integration.save(w.settings, rules)
+        origin = dict(app="start.exe", field="a", text_field=True, caret=0)
+        end = dict(app="chrome.exe", host="chat.example", field="b", text_field=True, caret=5)
+        job, data, process = self.routed_turn("follow", origin, end, last=(103, 1003))
+        self.assertEqual(w.style, message)
+        self.assertEqual(process.call_args.args[2], message)
+        self.assertEqual(job.destination, (102, 1002))
+        self.assertTrue(data["info"]["pinned"])
+        w.deliver(data)
+        self.native.paste.assert_not_called()
+        self.native.focus.assert_not_called()
+        self.assertIsNotNone(w.pending)
+
+    def test_original_window_returns_at_stop_and_rejects_cursor_change(self):
+        w = self.window
+        origin = dict(app="com.t3tools.T3Code", field="a", text_field=True, caret=0)
+        job, data, _ = self.routed_turn("original", origin, {})
+        self.assertEqual(job.destination, (101, 1001))
+        self.native.focus.assert_called_once_with(job.destination)
+        self.native.target.return_value = job.destination
+        origin["caret"] = 2
+        w.deliver(data)
+        self.native.paste.assert_not_called()
+        self.assertIn("cursor", w.review.reason.text())
+
+    def test_follow_keeps_edits_with_selected_text(self):
+        origin = dict(app="start.exe", field="a", selected="original")
+        job, data, process = self.routed_turn("follow", origin, dict(app="chat.exe", selected="unrelated"))
+        self.assertEqual(job.destination, (101, 1001))
+        self.assertEqual(process.call_args.args[3], "original")
+        self.assertTrue(data["edited"])
+        self.assertIsNone(job.end_capture)
+
+    def test_follow_rejects_unsupported_stop_field(self):
+        info = dict(app="notes.exe", field="a", text_field=True, caret=0)
+        for change in ({"app": "Terminal.exe"}, {"password": True}, {"caret": None},
+                       {"selected": "other"}, {"unavailable": True}, {"field": ""}):
+            self.assertFalse(integration.supports_cursor(dict(info, **change)))
+        job, data, _ = self.routed_turn("follow", info, dict(info, password=True))
+        self.assertTrue(data["review"])
+        self.window.deliver(data)
+        self.native.paste.assert_not_called()
+        self.assertNotIn("here", self.window.pending)
+
+    def test_insert_here_rechecks_the_field_before_paste(self):
+        w = self.window
+        w.info = dict(app="notes.exe", field="a")
+        w.destination = (400, 111)
+        self.native.target.return_value = (401, 222)
+        new = dict(app="chat.exe", field="b", caret=3, text_field=True)
+        with patch.object(integration, "context", side_effect=[new, dict(new, caret=4)]):
+            w.result("Hello", "On device")
+            self.assertIn("here", w.pending)
+            w.review_action("here")
+            self.native.paste.assert_not_called()
+            self.assertIn("cursor", w.review.reason.text())
+
+    def test_follow_pastes_once_into_verified_stop_field(self):
+        w = self.window
+        end = dict(app="com.apple.TextEdit", field="b", caret=3, text_field=True)
+        job, data, _ = self.routed_turn("follow", dict(app="start.exe", field="a"), end)
+        with patch.object(app.QApplication, "clipboard") as clipboard:
+            clipboard.return_value.mimeData.return_value = None
+            clipboard.return_value.text.return_value = "Hello"
+            w.deliver(data)
+            self.assertEqual(w.destination, (102, 1002))
+            self.native.paste.assert_called_once()
+            self.assertNotIn("pinned", w.recent["info"])
+
     def test_changed_destination(self):
         self.window.destination = (400, 111)
         self.native.target.return_value = (400, 112)

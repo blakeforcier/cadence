@@ -101,11 +101,9 @@ export class Glow {
         this.cancel = control('Cancel recording', 'window-close-symbolic', () => finish(true));
         this.accept = control('Finish recording', 'object-select-symbolic', () => finish(false), true);
         content.add_child(this.cancel);
-        if (app) {
-            const destination = app.create_icon_texture(20);
-            destination.y_align = Clutter.ActorAlign.CENTER;
-            content.add_child(destination);
-        }
+        this.destination = new St.Bin({y_align: Clutter.ActorAlign.CENTER});
+        this.setApp(app);
+        content.add_child(this.destination);
         content.add_child(this.icon);
         content.add_child(this.tone);
         content.add_child(this.caption);
@@ -114,6 +112,14 @@ export class Glow {
         Main.layoutManager.addTopChrome(this.root);
         this.level = this.target = 0;
         this.last = GLib.get_monotonic_time();
+    }
+
+    setApp(app) {
+        if (this.app === app)
+            return;
+        this.app = app;
+        this.destination.set_child(app ? app.create_icon_texture(20) : null);
+        this.destination.visible = Boolean(app);
     }
 
     openTones() {

@@ -43,6 +43,11 @@ def load(*, strict=False):
         saved["carried_style"] = writing.pair(pair)
     if saved.get("recording_mode") not in ("tap", "hold", "both"):
         saved["recording_mode"] = "both"
+    follow = saved.pop("follow_cursor", False) is True
+    if "destination" not in saved:
+        saved["destination"] = "follow" if follow else "review"
+    elif saved["destination"] not in ("review", "follow", "original"):
+        saved["destination"] = "review"
     if saved.get("caption_lines") not in (2, 4, 6, 10):
         saved["caption_lines"] = 6
     overrides = saved.get("app_styles")

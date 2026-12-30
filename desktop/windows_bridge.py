@@ -119,13 +119,27 @@ def _runtime_id(element):
         auto.SafeArrayDestroy(array)
 
 
-def _selected(com, element):
+def _selection_range(com, element):
     pattern = com.get(element, 16, I(10014))  # TextPattern
     ranges = com.get(pattern, 5)  # GetSelection
     if com.get(ranges, 3, kind=I) != 1:
-        return ""
-    span = com.get(ranges, 4, I(0))
+        raise OSError("No single text range")
+    return com.get(ranges, 4, I(0))
+
+
+def _selected(com, element):
+    span = _selection_range(com, element)
     return _string(span, 12, I(-1))  # TextRange.GetText
+
+
+def _caret(com, element):
+    # CompareEndpoints and MoveEndpointByUnit operate on a detached UIA
+    # range. Never select text in the app or read the document's contents.
+    span = _selection_range(com, element)
+    if com.get(span, 5, I(0), span, I(1), kind=I):
+        return None
+    moved = com.get(span, 14, I(0), I(0), I(-65536), kind=I)
+    return -moved if -65536 < moved <= 0 else None
 
 
 def _hostname(address):
@@ -191,7 +205,7 @@ def _belongs_to_window(com, ui, focus, hwnd):
     return False
 
 
-def context(target, sites=False, selection=False):
+def context(target, sites=False, selection=False, caret=False):
     """Return only foreground metadata and an explicitly requested selection."""
     result = dict(app="", host="", password=False, selected="", field="")
     empty = result.copy()
@@ -225,6 +239,8 @@ def context(target, sites=False, selection=False):
             if result["field"] and not result["password"]:
                 try:
                     result["text_field"] = com.get(focus, 21, kind=I) == 50004
+                    if caret and result["text_field"]:
+                        result["caret"] = _caret(com, focus)
                 except OSError:
                     pass
             if selection and not result["password"]:

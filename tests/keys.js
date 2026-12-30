@@ -16,6 +16,17 @@
         const t3 = GLib.getenv('CADENCE_TEST_T3');
         if (t3) {
             const im = Main.inputMethod;
+            if (t3.startsWith('original')) {
+                const finish = this._finish.bind(this);
+                this._finish = discard => {
+                    if (!discard && global.display.focus_window?.get_title() === 'Reference 1')
+                        GLib.file_set_contents(GLib.build_filenamev([GLib.get_home_dir(), 'stopped-away']), '1');
+                    finish(discard);
+                };
+            }
+            // At stop the second editor cannot supply a verified snapshot.
+            if (t3 === 'unverified')
+                this._destination = () => null;
             const stale = text => {
                 im._surroundingText = text;
                 im._surroundingTextCursor = im._surroundingTextAnchor = text?.length ?? null;
@@ -28,13 +39,26 @@
             };
             const insert = this._insert.bind(this);
             this._insert = job => {
+                if (t3 === 'return' && job.moved)
+                    GLib.file_set_contents(GLib.build_filenamev([GLib.get_home_dir(), 'returned']), '1');
                 if (t3 === 'start')
                     im.request_surrounding();
                 if (t3 === 'finish' || t3 === 'stale')
                     stale(t3 === 'finish' ? null : 'old value');
                 insert(job);
-                if (this._card && t3 === 'switch' && job.warning?.includes('T3 Code prompt'))
+            };
+            const review = this._review.bind(this);
+            this._review = job => {
+                review(job);
+                if (this._card && (t3 === 'switch' && job.warning?.includes('prompt or cursor') ||
+                    t3 === 'unverified' && job.warning?.includes('when recording stopped') ||
+                    ['away', 'late', 'original-changed', 'original-closed'].includes(t3) && job.moved))
                     GLib.file_set_contents(GLib.build_filenamev([GLib.get_home_dir(), 'reviewed-switch']), '1');
+                if (this._card && t3 === 'here') {
+                    const button = this._card.get_last_child().get_first_child();
+                    if (button.label === 'Insert here')
+                        later(100, () => button.emit('clicked', 1));
+                }
             };
         }
         let peak = 0;
@@ -56,6 +80,11 @@
             later(3550, () => captureEdges('idle'));
         let captured = false;
         this._message = msg => {
+            if (msg.kind === 'result' && t3 === 'late') {
+                GLib.file_set_contents(GLib.build_filenamev([GLib.get_home_dir(), 'finishing']), '1');
+                later(900, () => handle(msg));
+                return;
+            }
             if (GLib.getenv('CADENCE_TEST_FALLBACK') && msg.kind === 'fallback')
                 console.log('Cadence fallback notice verified');
             handle(msg);
@@ -72,6 +101,8 @@
                 glow.icon.opacity === 255 && glow.icon.accessible_name === 'Gemini Live' &&
                 /^\d+:\d{2}$/.test(glow.caption.text)) {
                 console.log('Cadence streaming preview verified');
+                if (t3)
+                    GLib.file_set_contents(GLib.build_filenamev([GLib.get_home_dir(), 'preview-ready']), '1');
                 const sample = 'Bonjour 🌏 世界 '.repeat(160) + 'Final words.';
                 glow.showPreview(sample);
                 if (glow.preview.text.length < sample.length && sample.endsWith(glow.preview.text) &&
@@ -168,6 +199,31 @@
             return;
         }
         if (GLib.getenv('CADENCE_TEST_SITES')) {
+            if (GLib.getenv('CADENCE_TEST_SITES') === 'follow') {
+                let browser;
+                later(2050, () => { browser = global.display.focus_window; });
+                later(3600, () => {
+                    if (global.display.focus_window?.get_wm_class() === 'com.t3tools.T3Code')
+                        console.log('Cadence started outside Chrome');
+                    key(Clutter.KEY_F10, true);
+                });
+                later(4500, () => Main.activateWindow(browser));
+                const check = (tone, emojis) => {
+                    const glow = this._glow;
+                    if (glow?.app === Shell.WindowTracker.get_default().get_window_app(browser) &&
+                        glow.appearance.tone === tone && glow.appearance.emojis === emojis)
+                        console.log('Cadence recording tone verified', tone);
+                };
+                later(5750, () => check('Formal', 'None'));
+                later(5950, () => {
+                    key(Clutter.KEY_Control_L, true);
+                    tap(Clutter.KEY_Tab);
+                    later(140, () => key(Clutter.KEY_Control_L, false));
+                });
+                later(7850, () => check('Personal', 'Moderate'));
+                later(8100, () => key(Clutter.KEY_F10, false));
+                return;
+            }
             const choose = name => {
                 tap(Clutter.KEY_F10);
                 later(1100, () => {

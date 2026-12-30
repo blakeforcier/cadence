@@ -11,6 +11,7 @@ import {Glow, ResultBar} from './glow.js';
 const HOTKEY = 'cadence-dictate';
 const CANCEL = 'cadence-cancel';
 const CLIP = St.ClipboardType.CLIPBOARD;
+const FOCUS_SETTLE_MS = 250;
 
 // Preserve a portable representation in GNOME memory, never in the worker,
 // logs or a temporary file. Leave cut operations and ambiguous data alone.
@@ -88,9 +89,9 @@ function sameField(a, b) {
 // T3's Wayland editor can leave Shell's surrounding text missing or stale
 // after an input-method reset. Ask Mutter to republish the current snapshot
 // before reading either endpoint, including before deciding to edit a selection.
-function refreshT3Prompt(win) {
+function refreshPrompt(win, anyApp = false) {
     const im = Main.inputMethod;
-    if (win.get_wm_class() !== 'com.t3tools.T3Code' || !im.currentFocus ||
+    if ((!anyApp && win.get_wm_class() !== 'com.t3tools.T3Code') || !im.currentFocus ||
         privateInput() || im.content_purpose === Clutter.InputContentPurpose.TERMINAL)
         return null;
     im.request_surrounding();
@@ -98,6 +99,16 @@ function refreshT3Prompt(win) {
     // caret location, when Shell exposes it, only to veto a changed target.
     const caret = im._cursorRect;
     return {focus: im.currentFocus, caret: caret?.height > 0 ? {x: caret.x, y: caret.y} : null};
+}
+
+function terminalWindow(win) {
+    return /terminal|kitty|alacritty|wezterm|ghostty|tilix|konsole|kgx|ptyxis/i
+        .test(win.get_wm_class() ?? '');
+}
+
+function samePrompt(a, b) {
+    return a?.caret && b?.caret && a.focus === b.focus &&
+        a.caret.x === b.caret.x && a.caret.y === b.caret.y;
 }
 
 // No global Ctrl+Z. Replacements require the exact inserted text and cursor.
@@ -145,6 +156,7 @@ export default class Dictation {
                     }
                 }
             }
+            this._followApp(this._jobs.get(this._active));
         });
         const flags = Meta.KeyBindingFlags.IGNORE_AUTOREPEAT | Meta.KeyBindingFlags.TRIGGER_RELEASE;
         Main.wm.addKeybinding(HOTKEY, this._settings, flags, Shell.ActionMode.NORMAL,
@@ -272,8 +284,12 @@ export default class Dictation {
             Main.notify('Cadence', 'Finish processing the previous recordings first.');
             return;
         }
-        const prompt = refreshT3Prompt(win);
-        const base = field();
+        // The worker reports the destination preference asynchronously. Capture
+        // the start position now, before the user can switch to a reference.
+        const origin = this._destination();
+        const prompt = win.get_wm_class() === 'com.t3tools.T3Code'
+            ? (origin?.prompt ?? refreshPrompt(win)) : null;
+        const base = origin?.base ?? field();
         const previous = this._recent;
         const prior = previous?.base && previous.window === win && !previous.undone &&
             previous.value.length <= 512 && !/[\r\n]/.test(previous.value) &&
@@ -284,7 +300,6 @@ export default class Dictation {
         }
         const edit = forceEdit || Boolean(base?.selected);
         const draft = base?.selected || prior?.value || '';
-        // Bind the style to the original target, even when focus moves during processing.
         const app = Shell.WindowTracker.get_default().get_window_app(win);
         const appId = app?.get_id() ?? '';
         const context = {appId, pid: win.get_pid()};
@@ -298,7 +313,7 @@ export default class Dictation {
         this._pressed = GLib.get_monotonic_time();
         this._active = ++this._seq;
         this._jobs.set(this._active, {window: win, moved: false, id: this._active,
-            base, prior, edit, app, prompt});
+            base, prior, edit, app, prompt, origin, styleWindow: win});
         Main.wm.allowKeybinding(CANCEL, Shell.ActionMode.NORMAL);
         this._refresh(true);
         this._send('start', this._active, context);
@@ -308,14 +323,63 @@ export default class Dictation {
         return privateInput();
     }
 
+    _followApp(job, finalWindow = null) {
+        if (job?.appearance?.destination !== 'follow' || job.edit)
+            return null;
+        const win = finalWindow ?? global.display.focus_window;
+        if (!win || (!finalWindow && win === job.styleWindow))
+            return null;
+        job.styleWindow = win;
+        job.app = Shell.WindowTracker.get_default().get_window_app(win);
+        this._glow?.closeTones();
+        this._glow?.setApp(job.app);
+        // Only local routing metadata crosses this boundary. The stop message
+        // carries its own snapshot even if the focus signal hasn't fired yet.
+        const context = {appId: job.app?.get_id() ?? '', pid: win.get_pid()};
+        if (!finalWindow)
+            this._send('focus', job.id, context);
+        return context;
+    }
+
+    _destination() {
+        const window = global.display.focus_window;
+        if (!window || !this._safe({window}) || terminalWindow(window) ||
+            Main.inputMethod.content_purpose !== Clutter.InputContentPurpose.NORMAL)
+            return null;
+        const prompt = refreshPrompt(window, true);
+        if (!prompt?.caret)
+            return null;
+        const base = field();
+        return base && !base.selected ? {window, prompt, base} : null;
+    }
+
     _finish(discard = false) {
         const id = this._active;
         if (!id)
             return;
+        // Pin the destination at stop, never when a delayed result arrives.
+        const job = this._jobs.get(id);
+        if (!discard && !job.edit) {
+            const mode = job.appearance?.destination;
+            if (mode === 'follow')
+                job.target = this._destination();
+            else if (mode === 'original' && job.origin && job.window.get_compositor_private()) {
+                job.target = job.origin;
+                // Switch on the user's stop gesture. A slow transcript must
+                // never pull them back again after they have moved on.
+                if (global.display.focus_window !== job.window &&
+                    Main.actionMode === Shell.ActionMode.NORMAL && !this._private()) {
+                    Main.activateWindow(job.window);
+                    job.focusReady = GLib.get_monotonic_time() + FOCUS_SETTLE_MS * 1000;
+                }
+            }
+        }
+        const destination = job.target ? this._followApp(job, job.target.window) : null;
+        job.origin = null;
         this._endCapture();
         if (discard)
             this._jobs.delete(id);
-        this._send(discard ? 'cancel' : 'stop', id);
+        this._send(discard ? 'cancel' : 'stop', id, destination);
         this._refresh();
     }
 
@@ -344,6 +408,8 @@ export default class Dictation {
         if (msg.kind === 'cloud') {
             job.provider = msg.provider;
             job.appearance = msg.appearance;
+            if (job.id === this._active)
+                this._followApp(job);
             if (job.id === this._active && job.releaseDuration !== undefined) {
                 const duration = job.releaseDuration;
                 delete job.releaseDuration;
@@ -422,12 +488,43 @@ export default class Dictation {
         if (this._selecting || this._inserting || !this._deliveries.length || this._cards.length)
             return;
         const job = this._deliveries.shift();
-        if (job.moved || job.warning || !this._safe(job)) {
-            job.warning ||= 'Focus changed. Check the original window before inserting.';
+        // Follow-up commands can turn into edits only after transcription.
+        if (job.target && !job.edit && !job.warning) {
+            if (job.window !== job.target.window || !sameField(job.base, job.target.base) ||
+                (job.prompt && !samePrompt(job.prompt, job.target.prompt)))
+                job.prior = null;
+            Object.assign(job, job.target, {pinned: true});
+        } else if (!job.edit && !job.target && job.appearance?.destination === 'original') {
+            job.warning ||= 'Cadence could not verify the original text field.';
+        } else if (job.appearance?.destination === 'follow' && !job.edit && !job.target) {
+            // Two prompts can share one window. Without a stop-time snapshot,
+            // falling back to the original window could paste into either one.
+            job.warning ||= 'Cadence could not verify the field focused when recording stopped.';
+        }
+        job.target = null;
+        // Fast results can arrive before Wayland restores the input context.
+        const remaining = (job.focusReady ?? 0) - GLib.get_monotonic_time();
+        if (remaining > 0 && !job.warning)
+            return this._afterFocus(job, Math.ceil(remaining / 1000));
+        if (job.warning || !this._safe(job)) {
+            job.warning ||= global.display.focus_window !== job.window
+                ? 'Another window is focused. Check the destination before inserting.'
+                : 'The original field is protected or unavailable.';
             this._review(job);
             return;
         }
         this._insert(job);
+    }
+
+    _afterFocus(job, delay) {
+        this._inserting = job;
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
+            if (this._inserting === job) {
+                this._inserting = null;
+                this._insert(job);
+            }
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     _insert(job) {
@@ -436,18 +533,27 @@ export default class Dictation {
             this._review(job);
             return;
         }
-        const terminal = /terminal|kitty|alacritty|wezterm|ghostty|tilix|konsole|kgx|ptyxis/i
-            .test(job.window.get_wm_class() ?? '');
-        const prompt = refreshT3Prompt(job.window);
+        const terminal = terminalWindow(job.window);
+        const prompt = refreshPrompt(job.window, job.pinned);
         const before = job.prompt?.caret;
         const after = prompt?.caret;
         const moved = before && after && (before.x !== after.x || before.y !== after.y);
         if (!job.confirmed && (job.prompt?.focus !== prompt?.focus || moved)) {
-            job.warning = 'The T3 Code prompt or cursor moved. Check the destination before inserting.';
+            job.warning = 'The prompt or cursor moved. Check the destination before inserting.';
             this._review(job);
             return;
         }
         const now = field();
+        // GNOME reports a focus change even when the user comes back before
+        // transcription finishes. Only resume plain dictation in a positively
+        // matched prompt. Never rely on window identity alone after a switch.
+        if ((job.moved || job.pinned) && !job.confirmed && (job.edit || !samePrompt(job.prompt, prompt) ||
+            !sameField(job.base, now) || now.selected || terminal ||
+            Main.inputMethod.content_purpose !== Clutter.InputContentPurpose.NORMAL)) {
+            job.warning = 'Focus changed and Cadence could not verify the destination.';
+            this._review(job);
+            return;
+        }
         // GTK text views may expose NORMAL with no MULTILINE hint. A native
         // text commit supplies the entire string without generating Enter.
         const im = Main.inputMethod;
@@ -761,19 +867,20 @@ export default class Dictation {
             });
             actions.add_child(btn);
         };
+        // A click is consent for this specific field only. Recheck the snapshot
+        // on click, without activating a window or falling back to Ctrl+V.
+        const here = !job.copyOnly && !job.edit && !job.base?.selected &&
+            global.display.focus_window !== job.window && this._destination();
+        if (here) {
+            add('Insert here', () => this._insert({...job, ...here, prior: null,
+                pinned: true, confirmed: false}), true);
+        }
         if (!job.copyOnly && job.window.get_compositor_private()) {
-            add('Insert', () => {
+            add(here ? 'Original' : 'Insert', () => {
                 job.confirmed = true;
-                this._inserting = job;
                 Main.activateWindow(job.window);
-                GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
-                    if (this._inserting === job) {
-                        this._inserting = null;
-                        this._insert(job);
-                    }
-                    return GLib.SOURCE_REMOVE;
-                });
-            }, true);
+                this._afterFocus(job, FOCUS_SETTLE_MS);
+            }, !here);
         }
         add('Copy', () => {
             St.Clipboard.get_default().set_text(CLIP, job.text);

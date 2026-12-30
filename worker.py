@@ -98,6 +98,8 @@ class Worker:
                     current = self.recheck_site(context["pid"])
                     if current != host:
                         warning = "Website changed or unavailable. Check the destination before inserting."
+                elif settings.get("site_was_known"):
+                    warning = "Website unavailable when recording stopped. Check the destination before inserting."
                 if not edit and text and text.strip():
                     preferences.append_history(text, "cursor")
                 GLib.idle_add(send_result, ident, text, heard, warning, edit)
@@ -147,6 +149,7 @@ class Worker:
         appearance = {k: settings.get(k, v) for k, v in defaults.items()}
         appearance["captionLines"] = settings.get("caption_lines", 6)
         appearance["recordingMode"] = settings.get("recording_mode", "both")
+        appearance["destination"] = settings.get("destination", "review")
         # None means Chrome is still resolving. An empty host uses the app rule.
         if (host is not None or context.get("tone") or context.get("emojis")) and not context.get("edit"):
             appearance["tone"] = context.get("tone") or writing.tone_label(settings, context.get("appId", ""), host)
@@ -162,15 +165,58 @@ class Worker:
         send("cloud", ident, provider=settings.get("provider", "local"), appearance=appearance)
         return False
 
-    def site_ready(self, ident, host):
-        if self.active == ident:
+    def lookup_site(self, *, refresh=False, final=False):
+        settings = self.settings
+        context = settings["context"]
+        previous = settings.pop("site_lookup", None)
+        if previous:
+            previous.cancel()
+        pid = websites.browser_pid(context)
+        if (not pid or not (settings.get("site_styles") or settings.get("remember_tones"))
+                or not settings.get("clean") or context.get("edit")):
+            self.site_host = ""
+            return
+        if not refresh:
+            self.site_host = None
+        self.next_site_check = time.monotonic() + 1
+        lookup = settings["site_lookup"] = self.sites.submit(websites.lookup, pid)
+        if not final:
+            ident = self.active
+            lookup.add_done_callback(lambda future: GLib.idle_add(self.site_ready, ident, future))
+
+    def site_ready(self, ident, future):
+        # A previous tab or window can finish resolving after the new one.
+        if self.active != ident or self.settings.get("site_lookup") is not future:
+            return False
+        host = future.result()
+        if self.site_host != host:
             self.site_host = host
             self.show_status(ident)
         return False
 
+    def follow_app(self, target, *, final=False):
+        context = self.settings["context"]
+        if self.settings.get("destination") != "follow" or context.get("edit"):
+            return
+        app, pid = target.get("appId"), target.get("pid")
+        if not isinstance(app, str) or type(pid) is not int:
+            return
+        if final and self.site_host and websites.browser_pid(context) == pid:
+            self.settings["site_was_known"] = True
+        context.update(appId=app, pid=pid)
+        self.lookup_site(final=final)
+        if not final:
+            self.show_status(self.active)
+
     def tick(self):
         if self.active is None:
             return False
+        # Switching Chrome tabs doesn't change the GNOME focus window. Keep
+        # the pill current without blocking audio or overlapping site reads.
+        lookup = self.settings.get("site_lookup")
+        if (lookup and self.settings.get("destination") == "follow"
+                and lookup.done() and time.monotonic() >= self.next_site_check):
+            self.lookup_site(refresh=True)
         meter = self.recorder.meter
         send("level", self.active, value=max(meter.visual[-2], meter.visual[-1]))
         size = len(self.recorder.pcm)
@@ -251,12 +297,7 @@ class Worker:
                 send("error", ident, message=str(exc))
                 return
             self.active = ident
-            context = self.settings["context"]
-            pid = websites.browser_pid(context)
-            if (pid and (self.settings.get("site_styles") or self.settings.get("remember_tones"))
-                    and self.settings.get("clean")
-                    and not context.get("edit")):
-                self.settings["site_lookup"] = self.sites.submit(websites.lookup, pid)
+            self.lookup_site()
             # Do not keep idle CLI sessions around behind a queue of older clips.
             provider = self.settings.get("provider", "local")
             if provider == "live":
@@ -264,13 +305,10 @@ class Worker:
                 self.prepared = gemini_live.LiveSession(self.settings, self.settings["context"].get("edit"))
             else:
                 self.prepared = None if self.jobs.unfinished_tasks else engine.prepare(provider)
-            lookup = self.settings.get("site_lookup")
-            self.site_host = None if lookup else ""
             self.show_status(ident)
-            if lookup:
-                # Use the same lookup as consume(), without waiting on the audio thread.
-                lookup.add_done_callback(lambda future: GLib.idle_add(self.site_ready, ident, future.result()))
             self.timer = GLib.timeout_add(METER_MS, self.tick)
+        elif self.active == ident and action == "focus" and extra:
+            self.follow_app(json.loads(extra[0]))
         elif self.active == ident and action == "carry" and extra:
             enabled = json.loads(extra[0])
             context = self.settings["context"]
@@ -313,10 +351,20 @@ class Worker:
                     try:
                         if not preferences.remember_choice(context["appId"], self.site_host, action, value):
                             self.settings["remember_tones"] = False
+                        else:
+                            # A saved choice belongs to this destination, not
+                            # to every app subsequently visited in this clip.
+                            app = context["appId"]
+                            rule = writing.resolve(self.settings, app, self.site_host)
+                            rule[action] = context.pop(action)
+                            key = "site_styles" if self.site_host else "app_styles"
+                            self.settings[key][self.site_host or app] = rule
                     except OSError:
                         send("notice", ident, message="Could not save the style. It applies to this recording only.")
                 self.show_status(ident)
         elif self.active == ident and action in ("stop", "cancel"):
+            if action == "stop" and extra:
+                self.follow_app(json.loads(extra[0]), final=True)
             self.stop(cancel=action == "cancel")
 
     def read(self):

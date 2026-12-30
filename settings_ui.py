@@ -657,6 +657,16 @@ class SettingsWindow(Gtk.Window):
         capture.connect("key-pressed", self.capture_press)
         self.add_controller(capture)
         self.connect("notify::is-active", lambda *_: self.capture_key.set_active(False))
+        self.destination = self.preference_menu("Insert dictation", "destination", {
+            "follow": "Follow cursor", "original": "Original window", "review": "Review on switch"})
+        descriptions = {
+            "follow": "Use the field and writing style of the app or website where you stop.",
+            "original": "Return to your starting window and cursor, keeping the original writing style.",
+            "review": "Ask before inserting if you move to another window or prompt.",
+        }
+        description = detail(descriptions[self.owner.settings["destination"]])
+        self.destination.connect("notify::selected", lambda *_:
+                                 description.set_text(descriptions[self.owner.settings["destination"]]))
         return box(group("Across apps",
                    row("Dictate at the cursor", "Choose a global shortcut.", self.key_selector),
                    custom,
@@ -665,6 +675,9 @@ class SettingsWindow(Gtk.Window):
                        self.preference_menu("Recording mode", "recording_mode",
                                             {"both": "Tap or hold", "tap": "Tap to start and stop",
                                              "hold": "Hold to talk only"})),
+                   box(box(label("Insert dictation", "row-title", xalign=0), description,
+                           vertical=True, space=3, hexpand=True), self.destination,
+                       css="setting-row", space=14),
                    self.toggle_row("quick", "Clipboard shortcut", "Ctrl + Super + Space records into the editor and copies the result.")),
                    group("In the editor",
                          row("Start or finish dictation", "", keycaps("Ctrl", "Space")),
