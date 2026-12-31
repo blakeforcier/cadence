@@ -106,6 +106,41 @@ function terminalWindow(win) {
         .test(win.get_wm_class() ?? '');
 }
 
+// XWayland cannot supply Mutter's surrounding text. Keep focus probes out of
+// Shell's main loop and let a fresh client check each endpoint.
+async function chatPrompt(win) {
+    let timer = 0;
+    try {
+        const pid = win.get_pid();
+        if (pid <= 0)
+            return null;
+        const path = Gio.File.new_for_uri(import.meta.url).get_parent().get_child('prompt_check.py').get_path();
+        const app = win.get_wm_class().toLowerCase();
+        const child = Gio.Subprocess.new(['/usr/bin/python3', '-I', path, String(pid), app],
+            Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+        timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 700, () => {
+            timer = 0;
+            child.force_exit();
+            return GLib.SOURCE_REMOVE;
+        });
+        return await new Promise(resolve => {
+            child.communicate_utf8_async(null, null, (source, result) => {
+                try {
+                    const [, output] = source.communicate_utf8_finish(result);
+                    resolve(source.get_successful() ? output.trim() || null : null);
+                } catch {
+                    resolve(null);
+                }
+            });
+        });
+    } catch {
+        return null;
+    } finally {
+        if (timer)
+            GLib.source_remove(timer);
+    }
+}
+
 function samePrompt(a, b) {
     return a?.caret && b?.caret && a.focus === b.focus &&
         a.caret.x === b.caret.x && a.caret.y === b.caret.y;
@@ -343,8 +378,11 @@ export default class Dictation {
 
     _destination() {
         const window = global.display.focus_window;
-        if (!window || !this._safe({window}) || terminalWindow(window) ||
-            Main.inputMethod.content_purpose !== Clutter.InputContentPurpose.NORMAL)
+        if (!window || !this._safe({window}) || terminalWindow(window))
+            return null;
+        if (!Main.inputMethod.currentFocus && ['chatgpt', 'unrealeditor'].includes(window.get_wm_class()?.toLowerCase()))
+            return {window, base: null, prompt: null, chatCheck: chatPrompt(window)};
+        if (Main.inputMethod.content_purpose !== Clutter.InputContentPurpose.NORMAL)
             return null;
         const prompt = refreshPrompt(window, true);
         if (!prompt?.caret)
@@ -363,6 +401,8 @@ export default class Dictation {
             const mode = job.appearance?.destination;
             if (mode === 'follow')
                 job.target = this._destination();
+            else if (mode === 'review' && !job.moved && job.origin?.chatCheck)
+                job.target = job.origin;
             else if (mode === 'original' && job.origin && job.window.get_compositor_private()) {
                 job.target = job.origin;
                 // Switch on the user's stop gesture. A slow transcript must
@@ -534,6 +574,9 @@ export default class Dictation {
             return;
         }
         const terminal = terminalWindow(job.window);
+        // An XWayland chat has no Wayland prompt to compare. The paste path
+        // checks the focused editor again immediately before writing.
+        const chat = job.chatCheck && !job.edit && !terminal && !Main.inputMethod.currentFocus;
         const prompt = refreshPrompt(job.window, job.pinned);
         const before = job.prompt?.caret;
         const after = prompt?.caret;
@@ -547,7 +590,7 @@ export default class Dictation {
         // GNOME reports a focus change even when the user comes back before
         // transcription finishes. Only resume plain dictation in a positively
         // matched prompt. Never rely on window identity alone after a switch.
-        if ((job.moved || job.pinned) && !job.confirmed && (job.edit || !samePrompt(job.prompt, prompt) ||
+        if ((job.moved || job.pinned) && !job.confirmed && !chat && (job.edit || !samePrompt(job.prompt, prompt) ||
             !sameField(job.base, now) || now.selected || terminal ||
             Main.inputMethod.content_purpose !== Clutter.InputContentPurpose.NORMAL)) {
             job.warning = 'Focus changed and Cadence could not verify the destination.';
@@ -626,17 +669,31 @@ export default class Dictation {
             if (kind === type)
                 changes++;
         });
-        saveClipboard(cb, selection, type, restore => {
+        saveClipboard(cb, selection, type, async restore => {
+            let promptWarning = null;
+            let unavailable = false;
+            if (restore && job.chatCheck && job === this._inserting) {
+                const before = await job.chatCheck;
+                const current = this._safe(job) && await chatPrompt(job.window);
+                unavailable = current === 'unavailable';
+                if (unavailable)
+                    promptWarning = 'Reopen the workshop with Cadence Focus enabled to paste into Unreal Assistant.';
+                else if (!current || (!job.confirmed && before !== current))
+                    promptWarning = job.window.get_wm_class()?.toLowerCase() === 'unrealeditor'
+                        ? 'Click in the Unreal Assistant message box, then choose Insert.'
+                        : 'Click in the ChatGPT message box, then choose Insert.';
+            }
             if (job !== this._inserting) {
                 selection.disconnect(watch);
                 return;
             }
-            if (!restore || changes || !this._safe(job) || Main.inputMethod.currentFocus) {
+            if (!restore || changes || promptWarning || !this._safe(job) || Main.inputMethod.currentFocus) {
                 selection.disconnect(watch);
                 this._inserting = null;
                 job.warning = !restore ? 'Cadence could not preserve your clipboard. Copy to replace it.' :
+                    promptWarning ? promptWarning :
                     changes ? 'The clipboard changed before paste.' : 'Focus changed before paste.';
-                job.copyOnly = !restore;
+                job.copyOnly = !restore || unavailable;
                 this._review(job);
                 return;
             }
@@ -868,7 +925,7 @@ export default class Dictation {
             actions.add_child(btn);
         };
         // A click is consent for this specific field only. Recheck the snapshot
-        // on click, without activating a window or falling back to Ctrl+V.
+        // on click, without activating another window.
         const here = !job.copyOnly && !job.edit && !job.base?.selected &&
             global.display.focus_window !== job.window && this._destination();
         if (here) {

@@ -1,0 +1,12 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1.0",
+  "FriendlyName": "Cadence Assistant Focus",
+  "Description": "Confirm text focus in Unreal's AI Assistant for local dictation.",
+  "EnabledByDefault": true,
+  "CanContainContent": false,
+  "Modules": [
+    { "Name": "CadenceFocus", "Type": "Editor", "LoadingPhase": "PostEngineInit", "PlatformAllowList": ["Linux"] }
+  ]
+}

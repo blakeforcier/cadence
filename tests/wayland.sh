@@ -1,7 +1,7 @@
 #!/bin/bash
 # Exercise the production key binding and output in a separate headless GNOME.
 set -euo pipefail
-if [[ -n ${CADENCE_TEST_CLIPBOARD:-} || -n ${CADENCE_TEST_T3:-} ]]; then export CADENCE_TEST_FALLBACK=1; fi
+if [[ -n ${CADENCE_TEST_CLIPBOARD:-} || -n ${CADENCE_TEST_T3:-} || -n ${CADENCE_TEST_CHATGPT:-} ]]; then export CADENCE_TEST_FALLBACK=1; fi
 if [[ -n ${CADENCE_TEST_FALLBACK:-} ]]; then export CADENCE_TEST_LIVE=1; fi
 cd "$(dirname "$0")/.."
 root="$PWD"
@@ -20,7 +20,7 @@ export HOME="$tmp" XDG_DATA_HOME="$tmp/data" XDG_CONFIG_HOME="$tmp/config"
 export XDG_CACHE_HOME="$tmp/cache" XDG_RUNTIME_DIR="$tmp/run" XDG_CURRENT_DESKTOP=GNOME
 export GSETTINGS_BACKEND=keyfile GDK_BACKEND=wayland WAYLAND_DISPLAY=cadence-test
 export GTK_A11Y=none GDK_DEBUG=no-portals LIBGL_ALWAYS_SOFTWARE=1
-unset DISPLAY DBUS_SESSION_BUS_ADDRESS GNOME_SHELL_SESSION_MODE
+unset DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS GNOME_SHELL_SESSION_MODE
 ext="$XDG_DATA_HOME/gnome-shell/extensions/cadence@local"
 app="$XDG_DATA_HOME/cadence-dictation"
 mkdir -p "$ext" "$app" "$XDG_RUNTIME_DIR"
@@ -36,7 +36,7 @@ DESKTOP
 cp -r extension/{extension.js,metadata.json,schemas} "$ext/"
 cp -r extension "$app/"
 glib-compile-schemas --strict "$ext/schemas"
-cp audio.py media.py websites.py writing.py preferences.py engine.py editor_server.py gemini.py gemini_live.py antigravity_acp.py "$app/"
+cp audio.py media.py prompt_check.py websites.py writing.py preferences.py engine.py editor_server.py gemini.py gemini_live.py antigravity_acp.py "$app/"
 ln -s "$root/.runtime" "$app/.runtime"
 # Replace the microphone entry point only in the private test copy.
 cp worker.py "$app/worker.py"
@@ -45,7 +45,7 @@ cat >> "$app/worker.py" <<'PY'
 import os
 if os.getenv("CADENCE_TEST_LIVE") or os.getenv("CADENCE_TEST_TONE"):
     from contextlib import nullcontext
-    case = os.getenv("CADENCE_TEST_T3", "")
+    case = "follow" if os.getenv("CADENCE_TEST_CHATGPT") else os.getenv("CADENCE_TEST_T3", "")
     destination = ("original" if case.startswith("original") else
                    "follow" if case in ("follow", "follow-switch", "late", "unverified") else "review")
     preferences.save({"provider": "live", "live_project": "cadence-test",
@@ -124,6 +124,10 @@ if [[ -n ${CADENCE_TEST_EDITS:-} ]]; then
 else
     sed -i '/^        this._launch();$/r tests/keys.js' "$app/extension/dictation.js"
     export CADENCE_TARGET=tests/target.py
+    if [[ -n ${CADENCE_TEST_CHATGPT:-} ]]; then
+        export CADENCE_TARGET=tests/chatgpt.py
+        cp extension/antigravity.png "$HOME/image.png"
+    fi
     if [[ -n ${CADENCE_TEST_SITES:-} ]]; then
         export CADENCE_TARGET=tests/chrome_sites.py
     fi
@@ -132,7 +136,9 @@ export PYTHONPATH="$root"
 python3 -c 'from update import APP, EXT, publish; publish(APP, EXT, APP / ".runtime")'
 if ! dbus-run-session -- bash -eu -c '
     gsettings set org.gnome.shell enabled-extensions "[\"cadence@local\"]"
-    gnome-shell --headless --wayland --no-x11 --wayland-display=cadence-test --virtual-monitor=1280x720 &
+    x11=(--no-x11)
+    if [[ -n ${CADENCE_TEST_CHATGPT:-} ]]; then x11=(); fi
+    gnome-shell --headless --wayland "${x11[@]}" --wayland-display=cadence-test --virtual-monitor=1280x720 &
     shell=$!
     trap "kill $shell 2>/dev/null || true" EXIT
     for attempt in {1..100}; do
@@ -140,6 +146,18 @@ if ! dbus-run-session -- bash -eu -c '
         sleep .1
     done
     if [[ -n ${CADENCE_TEST_CLIPBOARD:-} ]]; then export GTK_IM_MODULE=gtk-im-context-simple; fi
+    if [[ -n ${CADENCE_TEST_CHATGPT:-} ]]; then
+        # Only connect to the private nested Shell and its Xauthority file.
+        for step in {1..80}; do
+            display=$(ps -o comm=,args= --ppid "$shell" | grep "^Xwayland " | head -1 | cut -d : -f 2 | cut -d " " -f 1 || :)
+            if [[ "$display" =~ ^[0-9]+$ ]]; then break; fi
+            sleep .05
+        done
+        [[ "$display" =~ ^[0-9]+$ ]]
+        auth=("$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.*)
+        test -f "${auth[0]}"
+        export DISPLAY=":$display" XAUTHORITY="${auth[0]}"
+    fi
     python3 "$CADENCE_TARGET"
 ' > "$tmp/log" 2>&1; then
     tail -50 "$tmp/log"
@@ -181,7 +199,9 @@ fi
 if [[ -n ${CADENCE_TEST_LIVE:-} ]]; then
     grep 'Cadence streaming preview verified' "$tmp/log"
     grep 'Cadence long caption verified' "$tmp/log"
-    grep 'Cadence voice glow verified on all four edges' "$tmp/log"
+    if [[ -z ${CADENCE_TEST_CHATGPT:-} ]]; then
+        grep 'Cadence voice glow verified on all four edges' "$tmp/log"
+    fi
 fi
 if [[ -n ${CADENCE_TEST_TONE:-} ]]; then
     grep "Cadence first tone click verified" "$tmp/log"

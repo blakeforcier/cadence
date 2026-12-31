@@ -87,6 +87,10 @@ On Ubuntu, open **Settings → Shortcuts → Insert dictation**.
 
 Cadence checks the destination again before inserting. If the original prompt has changed, the window has closed or the destination cannot be verified, the card lets you **Copy** or **Discard** the result. When available, use **Insert here** for the current field or **Original** to return to the starting window. If only the starting window is available, choose **Insert**.
 
+For the ChatGPT desktop app on Ubuntu under XWayland, **Follow cursor** and **Original window** use local accessibility information to check the focused message box, cursor position and text length without reading the prompt. Leave the cursor in the box until the paste completes. A selection, changed cursor or unavailable field triggers review.
+
+For Unreal Editor 5.9 on Linux, the optional [Cadence Focus plugin](integrations/unreal/CadenceFocus) checks the active message box in Epic’s embedded AI Assistant. With **Follow cursor**, focus the Assistant input before stopping. If Cadence cannot verify the box, it shows the review card. Cadence never presses Enter.
+
 Voice edits stay with the original text. **Original window** and **Review on switch** keep the writing style from where you started. Multiline prompts insert automatically in supported fields. Multiline terminal input and incomplete cleanup still require review.
 
 ## Ubuntu top bar
@@ -251,6 +255,8 @@ Run `python3 -m unittest discover -s tests` for the engine, API and worker tests
 Use `CADENCE_TEST_CLIPBOARD=image tests/wayland.sh` to test multiline paste and PNG restoration without native text input. Replace `image` with `files` to verify file lists or `race` to check that a newer copy wins. These checks use an isolated GNOME clipboard.
 
 Run `CADENCE_TEST_SITES=follow tests/wayland.sh` to start in a test editor, move into Chrome, switch between two sites with identical page titles, and check the final tone, emoji level and personal instructions.
+
+With Google Chrome and XWayland installed, run `CADENCE_TEST_CHATGPT=paste tests/wayland.sh` to verify a single multiline paste and clipboard image restoration in a local ChatGPT-style editor. Use `switch` to verify that moving to another box after stopping requires review.
 
 For the T3 Code prompt checks, run `CADENCE_TEST_T3=start tests/wayland.sh`. Use `finish` or `stale` for missing or stale surrounding text at insertion. Use `switch` for two empty editors, `away` for a different window, `return` for switching back and `here` for the **Insert here** action. With cursor following enabled, `follow` and `follow-switch` test switching windows and fields during recording, `late` tests switching after stop, and `unverified` checks that an unknown destination requires review. Use `original` or `original-app` to test returning from two reference windows, and `original-changed` or `original-closed` to check review when the original cursor moves or the window closes. These tests use disposable GTK windows. The T3 cases use the T3 Code application ID.
 

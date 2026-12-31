@@ -11,6 +11,23 @@
         };
         const updated = false;
         const handle = this._message.bind(this);
+        const chat = GLib.getenv('CADENCE_TEST_CHATGPT');
+        if (chat) {
+            const path = name => GLib.build_filenamev([GLib.get_home_dir(), name]);
+            const data = Gio.File.new_for_path(path('image.png')).load_bytes(null)[0];
+            const cb = St.Clipboard.get_default();
+            later(2400, () => cb.set_content(CLIP, 'image/png', data));
+            later(8400, () => {
+                const title = global.display.focus_window?.get_title();
+                const ok = chat === 'switch'
+                    ? title === 'Switched' && this._card && this._cards[0].warning.includes('ChatGPT')
+                    : title === 'Pasted once' && !this._card;
+                cb.get_content(CLIP, 'image/png', (_cb, bytes) => {
+                    if (ok && bytes?.equal(data))
+                        GLib.file_set_contents(path('success'), '1');
+                });
+            });
+        }
         // Corrupt only the Shell cache. Mutter still has the actual editor
         // snapshot and can supply it on request, as on a Wayland IM reset.
         const t3 = GLib.getenv('CADENCE_TEST_T3');
@@ -80,6 +97,11 @@
             later(3550, () => captureEdges('idle'));
         let captured = false;
         this._message = msg => {
+            if (msg.kind === 'result' && chat === 'switch') {
+                later(250, () => tap(Clutter.KEY_Tab));
+                later(850, () => handle(msg));
+                return;
+            }
             if (msg.kind === 'result' && t3 === 'late') {
                 GLib.file_set_contents(GLib.build_filenamev([GLib.get_home_dir(), 'finishing']), '1');
                 later(900, () => handle(msg));
