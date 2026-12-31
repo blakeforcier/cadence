@@ -1026,6 +1026,9 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(w.meter.accent.name(), "#54e68e")
         w.options.match_accent.setChecked(True)
         self.assertIn("#80adf5", self.gui.styleSheet())
+        self.assertNotIn("outline:1px solid", self.gui.styleSheet())
+        self.assertEqual(w.provider_badge.focusPolicy(), app.Qt.TabFocus)
+        self.assertEqual(w.capture_key.focusPolicy(), app.Qt.StrongFocus)
 
     def test_chromium_retry_and_windows_text_field(self):
         for name in ("Antigravity.exe", "ChatGPT.exe", "chrome.exe"):

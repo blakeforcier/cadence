@@ -73,7 +73,7 @@ QPushButton,QComboBox,QLineEdit,QPlainTextEdit,QMenu {{
  background:#121715;border:1px solid #303933;border-radius:10px;padding:9px;}}
 QPlainTextEdit {{font-size:16px;selection-background-color:{theme['select']};}}
 QPlainTextEdit#draft {{font-size:18px;background:transparent;border:none;padding:0;}}
-QPushButton {{background:#212522;border:none;padding:9px 14px;font-weight:500;}}
+QPushButton {{background:#212522;border:1px solid transparent;padding:9px 14px;font-weight:500;}}
 QPushButton:hover,QMenu::item:selected {{background:#2e3531;}}
 QPushButton#primary {{background:{theme['accent']};color:{theme['ink']};font-size:16px;font-weight:700;border-radius:23px;padding:12px 24px;}}
 QPushButton#primary:hover {{background:{theme['hover']};}}
@@ -88,7 +88,8 @@ QPushButton#history_flat:hover {{background:#212522;}}
 QPushButton#history_accent {{background:{theme['muted']};color:{theme['text']};padding:4px 8px;font-size:12px;border-radius:8px;}}
 QPushButton#history_accent:hover {{background:{theme['muted_hover']};}}
 QPushButton:disabled,QPushButton#accent:disabled,QPushButton#flat:disabled,QComboBox:disabled {{color:#718076;}}
-QPushButton:focus,QLineEdit:focus,QComboBox:focus {{outline:1px solid {theme['accent']};}}
+QPushButton:focus {{outline:none;border:1px solid {theme['accent']};}}
+QLineEdit:focus,QComboBox:focus {{border:1px solid {theme['accent']};}}
 QMenu::item {{padding:6px 15px;}}
 QCheckBox {{spacing:9px;}}
 QCheckBox::indicator {{width:15px; height:15px; background:#07100b; border:1px solid {theme['check_border']}; border-radius:5px;}}
@@ -456,10 +457,20 @@ class Cadence(Turns, QWidget):
         self.schedule.timeout.connect(self.check_updates)
         self.init_turns()
         self.options = Options(self)
+        self.clean_button_focus(self)
+        self.clean_button_focus(self.options)
         self.apply_theme()
         self.refresh_history()
         self.provider_changed()
         self.auth_done("Ready to dictate")
+        self.draft.setFocus()
+
+    @staticmethod
+    def clean_button_focus(root):
+        """Keep buttons reachable by Tab without leaving a focus ring after mouse clicks."""
+        for btn in root.findChildren(QPushButton):
+            if not isinstance(btn, CaptureButton):
+                btn.setFocusPolicy(Qt.TabFocus)
 
     def apply_theme(self):
         accent = self.settings.value("accent", "Emerald")
@@ -564,9 +575,11 @@ class Cadence(Turns, QWidget):
             info.addWidget(preview)
             info.addLayout(meta)
             copy_btn = QPushButton("Copy", objectName="history_flat")
+            copy_btn.setFocusPolicy(Qt.TabFocus)
             copy_btn.setToolTip("Copy to clipboard")
             copy_btn.clicked.connect(lambda _=False, t=text: self.copy_history(t))
             insert_btn = QPushButton("Insert", objectName="history_accent")
+            insert_btn.setFocusPolicy(Qt.TabFocus)
             insert_btn.setToolTip("Insert into draft")
             insert_btn.clicked.connect(lambda _=False, t=text: self.insert_history(t))
             row_layout.addLayout(info, 1)
