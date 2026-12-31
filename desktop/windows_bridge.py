@@ -1,18 +1,22 @@
 """Windows services for Cadence. No clipboard, keystrokes or external processes."""
 import ctypes as c
 import ntpath
+import re
 import threading
 import time
 from urllib.parse import urlsplit
 from uuid import UUID
 
 P, I, W = c.c_void_p, c.c_int, c.c_wchar_p
+U = c.c_uint32
 ref = c.byref
-user, kernel = c.WinDLL("user32"), c.WinDLL("kernel32")
+user, kernel = c.WinDLL("user32"), c.WinDLL("kernel32", use_last_error=True)
 ole, auto, rt = c.WinDLL("ole32"), c.WinDLL("oleaut32"), c.WinDLL("combase")
 vault = c.WinDLL("advapi32", use_last_error=True)
 kernel.OpenProcess.restype = user.GetForegroundWindow.restype = P
+kernel.CreateFileW.restype = kernel.CreateEventW.restype = P
 auto.SysAllocString.restype = P
+INVALID_HANDLE = P(-1).value
 
 
 def _guid(s):
@@ -138,8 +142,82 @@ def _caret(com, element):
     span = _selection_range(com, element)
     if com.get(span, 5, I(0), span, I(1), kind=I):
         return None
-    moved = com.get(span, 14, I(0), I(0), I(-65536), kind=I)
-    return -moved if -65536 < moved <= 0 else None
+    moved = com.get(span, 14, I(0), I(0), I(-262144), kind=I)
+    return -moved if -262144 < moved <= 0 else None
+
+
+def _writable_value(com, element):
+    try:
+        vpat = com.get(element, 16, I(10002))  # ValuePattern
+        return not bool(com.get(vpat, 5, kind=I))  # CurrentIsReadOnly
+    except OSError:
+        return None
+
+
+def _has_pattern(com, element, pattern_id):
+    try:
+        com.get(element, 16, I(pattern_id))
+        return True
+    except OSError:
+        return False
+
+
+def _is_text_field(com, element):
+    """Accept editable native/web text controls while rejecting read-only pages."""
+    control = com.get(element, 21, kind=I)
+    if control == 50004:  # Edit
+        return _writable_value(com, element) is not False
+    if control == 50003:  # Editable ComboBox (e.g. ARIA role="combobox" composers)
+        return _writable_value(com, element) is True and _has_pattern(com, element, 10014)
+    if control in (50030, 50026):  # Editable Document or contenteditable Group
+        if _has_pattern(com, element, 10032):  # TextEditPattern
+            return True
+        return _writable_value(com, element) is True and _has_pattern(com, element, 10014)
+    return False
+
+
+class _Overlapped(c.Structure):
+    _fields_ = [("Internal", c.c_size_t), ("InternalHigh", c.c_size_t),
+                ("Offset", U), ("OffsetHigh", U), ("hEvent", P)]
+
+
+def _unreal_assistant(pid):
+    """Verify Unreal Editor's embedded AI Assistant over a same-PID named pipe."""
+    pipe = rf"\\.\pipe\cadence-assistant-{pid}"
+    handle = kernel.CreateFileW(W(pipe), U(0x80000000), U(0), P(None), U(3), U(0x40000000), P(None))
+    if handle == INVALID_HANDLE and c.get_last_error() == 231:  # ERROR_PIPE_BUSY
+        if kernel.WaitNamedPipeW(W(pipe), U(450)):
+            handle = kernel.CreateFileW(W(pipe), U(0x80000000), U(0), P(None), U(3), U(0x40000000), P(None))
+    if not handle or handle == INVALID_HANDLE:
+        return None
+    event = None
+    try:
+        server_pid = U()
+        if not kernel.GetNamedPipeServerProcessId(P(handle), ref(server_pid)) or server_pid.value != pid:
+            return None
+        event = kernel.CreateEventW(P(None), I(1), I(0), P(None))
+        if not event:
+            return None
+        ov = _Overlapped(hEvent=event)
+        buf = c.create_string_buffer(33)
+        read = U()
+        ok = kernel.ReadFile(P(handle), buf, U(33), ref(read), ref(ov))
+        if not ok:
+            err = c.get_last_error()
+            if err != 997:  # ERROR_IO_PENDING
+                return None
+            if kernel.WaitForSingleObject(P(event), U(550)) != 0:
+                kernel.CancelIoEx(P(handle), ref(ov))
+                kernel.GetOverlappedResult(P(handle), ref(ov), ref(read), I(1))
+                return None
+            if not kernel.GetOverlappedResult(P(handle), ref(ov), ref(read), I(0)):
+                return None
+        token = buf.raw[:read.value]
+        return token.decode("ascii") if re.fullmatch(rb"[A-F0-9]{32}", token) else None
+    finally:
+        if event:
+            kernel.CloseHandle(P(event))
+        kernel.CloseHandle(P(handle))
 
 
 def _hostname(address):
@@ -198,7 +276,7 @@ def _belongs_to_window(com, ui, focus, hwnd):
     root = com.get(ui, 6, P(hwnd))
     walker = com.get(ui, 16)
     node = focus
-    for _ in range(48):
+    for _ in range(192):
         node = com.get(walker, 3, node)
         if com.get(ui, 3, node, root, kind=I):
             return True
@@ -214,6 +292,11 @@ def context(target, sites=False, selection=False, caret=False):
         if not _foreground(pid, hwnd):
             return empty
         result["app"] = _app(pid)
+        if result["app"].lower() == "unrealeditor.exe":
+            token = _unreal_assistant(pid)
+            if token and _foreground(pid, hwnd):
+                result.update(field=f"unreal:{pid}:{token}", text_field=True, caret=0)
+            return result if _foreground(pid, hwnd) else empty
         with _Com() as com:
             ui = P()
             cls = _guid("ff48dba4-60ef-4201-aa87-54103eef594e")
@@ -234,11 +317,11 @@ def context(target, sites=False, selection=False, caret=False):
                 result["field"] = _runtime_id(focus)
             except OSError:
                 pass
-            # UIA Edit controls include browser text areas. A document or
-            # terminal pane alone is not proof of an editable destination.
+            # UIA Edit controls and writable web/combobox editors confirm an
+            # editable destination. Read-only pages and terminals do not.
             if result["field"] and not result["password"]:
                 try:
-                    result["text_field"] = com.get(focus, 21, kind=I) == 50004
+                    result["text_field"] = _is_text_field(com, focus)
                     if caret and result["text_field"]:
                         result["caret"] = _caret(com, focus)
                 except OSError:

@@ -15,6 +15,33 @@ from desktop import integration, models, speech
 COLORS = {"Emerald": "#54e68e", "Mint": "#73dec0", "Blue": "#80adf5",
           "Lilac": "#c0a2ff", "Rose": "#ff9eb6", "Amber": "#ffca77"}
 
+THEMES = {
+    "Emerald": dict(accent="#54e68e", hover="#82f3ac", ink="#021b0d", muted="#102e1d",
+                    muted_hover="#19452c", text="#93f8b8", border="#20432e", surface="#103622",
+                    surface2="#081a10", select="#19623b", soft="#70f6a2", check_border="#648472",
+                    bar_bg="#14271b"),
+    "Blue":    dict(accent="#80adf5", hover="#a6c7fb", ink="#08172f", muted="#12243f",
+                    muted_hover="#1d355a", text="#adcaff", border="#243f66", surface="#122949",
+                    surface2="#081322", select="#254f8f", soft="#9bc0fa", check_border="#5376ab",
+                    bar_bg="#122038"),
+    "Lilac":   dict(accent="#c0a2ff", hover="#d6c3ff", ink="#1e1036", muted="#261a3f",
+                    muted_hover="#362657", text="#d7c4ff", border="#433066", surface="#2d1f4c",
+                    surface2="#130c21", select="#5a3c96", soft="#cfb8ff", check_border="#7b60b5",
+                    bar_bg="#211538"),
+    "Mint":    dict(accent="#73dec0", hover="#9eead5", ink="#05211a", muted="#0e2d25",
+                    muted_hover="#184237", text="#9fead5", border="#1e4b40", surface="#103a30",
+                    surface2="#071c17", select="#1f6e5c", soft="#8ce5cb", check_border="#4f8f7e",
+                    bar_bg="#102b24"),
+    "Rose":    dict(accent="#ff9eb6", hover="#ffbfd0", ink="#34101a", muted="#351621",
+                    muted_hover="#4a2030", text="#ffc2d1", border="#5a2839", surface="#401a28",
+                    surface2="#1c0b12", select="#843650", soft="#ffb3c6", check_border="#9e576f",
+                    bar_bg="#2e131d"),
+    "Amber":   dict(accent="#ffca77", hover="#ffdea8", ink="#2b1a02", muted="#33240d",
+                    muted_hover="#473214", text="#ffda9c", border="#573d17", surface="#3d2a0d",
+                    surface2="#1a1206", select="#825b1d", soft="#ffd694", check_border="#9c773b",
+                    bar_bg="#2b1e0a"),
+}
+
 
 def combine(*items):
     row = QHBoxLayout()
@@ -42,8 +69,8 @@ class Options(QDialog):
         self.resize(760, 620)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
-        self.nav = QListWidget()
-        self.nav.setFixedWidth(148)
+        self.nav = QListWidget(objectName="settings_nav")
+        self.nav.setFixedWidth(158)
         self.tabs = QStackedWidget()
         layout.addLayout(combine(self.nav, self.tabs), 1)
         self.downloading = False
@@ -343,11 +370,15 @@ class Options(QDialog):
 
     def overlay_page(self):
         page = self.page("Overlay")
-        accent = QComboBox()
-        accent.addItems(list(COLORS))
-        accent.setCurrentText(self.store.value("accent", "Emerald"))
-        accent.currentTextChanged.connect(lambda name: self.store.setValue("accent", name))
-        page.addLayout(combine(QLabel("Recording color"), accent))
+        self.accent = QComboBox()
+        self.accent.addItems(list(COLORS))
+        self.accent.setCurrentText(self.store.value("accent", "Emerald"))
+        self.accent.currentTextChanged.connect(self.accent_changed)
+        page.addLayout(combine(QLabel("Recording color"), self.accent))
+        self.match_accent = self.check("matchAccent", "Match app accent", True)
+        self.match_accent.toggled.connect(lambda _: self.owner.apply_theme())
+        page.addWidget(self.match_accent)
+        page.addWidget(note("Use the chosen accent color across Cadence windows."))
         for name, title in (("border", "Screen border"), ("shimmer", "Voice shimmer"),
                             ("preview", "Live transcript"), ("toolbar", "Show actions for 15 seconds after pasting")):
             page.addWidget(self.check(name, title))
@@ -362,6 +393,10 @@ class Options(QDialog):
             page.addWidget(self.check("large_previews", "Local multilingual captions (can slow transcription)", False))
         page.addWidget(note("Use the tone icon beside the timer to change the writing style during a recording."))
         page.addStretch()
+
+    def accent_changed(self, name):
+        self.store.setValue("accent", name)
+        self.owner.apply_theme()
 
     def model_page(self):
         page = self.page("Models")

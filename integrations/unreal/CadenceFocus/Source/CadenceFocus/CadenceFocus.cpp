@@ -5,9 +5,16 @@
 #include "Modules/ModuleManager.h"
 #include "SWebBrowserView.h"
 #include "Widgets/SWidget.h"
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <windows.h>
+#include <sddl.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+#elif PLATFORM_LINUX
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+#endif
 
 void UCadenceFocusReply::Report(const FString& Request, const FString& Token)
 {
@@ -75,39 +82,198 @@ const TCHAR* Probe = TEXT(R"JS(
 
 class FCadenceFocusModule final : public IModuleInterface
 {
+#if PLATFORM_WINDOWS
+    HANDLE PendingPipe = INVALID_HANDLE_VALUE;
+    HANDLE ClientPipe = INVALID_HANDLE_VALUE;
+    HANDLE ConnectEvent = nullptr;
+    OVERLAPPED ConnectOverlapped{};
+    bool ConnectPending = false;
+    bool ConnectedReady = false;
+    PSECURITY_DESCRIPTOR SecurityDescriptor = nullptr;
+    FString PipeName;
+#elif PLATFORM_LINUX
     int Listener = -1;
     int Client = -1;
+#endif
     double Deadline = 0;
     FTSTicker::FDelegateHandle TickHandle;
     TWeakPtr<IWebBrowserWindow> Bound;
     TStrongObjectPtr<UCadenceFocusReply> Reply;
     FString Request;
 
+#if PLATFORM_WINDOWS
+    bool InitSecurityDescriptor()
+    {
+        HANDLE Token = nullptr;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &Token))
+            return false;
+        DWORD Size = 0;
+        GetTokenInformation(Token, TokenUser, nullptr, 0, &Size);
+        TArray<uint8> Buffer;
+        Buffer.SetNumZeroed(Size);
+        bool Ok = Size > 0 && GetTokenInformation(Token, TokenUser, Buffer.GetData(), Size, &Size);
+        CloseHandle(Token);
+        if (!Ok)
+            return false;
+        LPWSTR SidText = nullptr;
+        const auto* User = reinterpret_cast<const TOKEN_USER*>(Buffer.GetData());
+        if (!ConvertSidToStringSidW(User->User.Sid, &SidText) || !SidText)
+            return false;
+        // Restrict pipe access to the current logged-in Windows user only.
+        const FString Sddl = FString::Printf(TEXT("D:(A;;GRGW;;;%s)"), SidText);
+        LocalFree(SidText);
+        return ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            *Sddl, SDDL_REVISION_1, &SecurityDescriptor, nullptr) != 0;
+    }
+
+    void StartListener()
+    {
+        if (PendingPipe != INVALID_HANDLE_VALUE || !SecurityDescriptor || !ConnectEvent)
+            return;
+        SECURITY_ATTRIBUTES Sa{ sizeof(SECURITY_ATTRIBUTES), SecurityDescriptor, FALSE };
+        PendingPipe = CreateNamedPipeW(
+            *PipeName,
+            PIPE_ACCESS_OUTBOUND | FILE_FLAG_OVERLAPPED,
+            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            4, 64, 0, 0, &Sa);
+        if (PendingPipe == INVALID_HANDLE_VALUE)
+            return;
+        ResetEvent(ConnectEvent);
+        FMemory::Memzero(ConnectOverlapped);
+        ConnectOverlapped.hEvent = ConnectEvent;
+        ConnectPending = false;
+        ConnectedReady = false;
+        if (ConnectNamedPipe(PendingPipe, &ConnectOverlapped))
+        {
+            ConnectedReady = true;
+        }
+        else
+        {
+            const DWORD Err = GetLastError();
+            if (Err == ERROR_PIPE_CONNECTED)
+                ConnectedReady = true;
+            else if (Err == ERROR_IO_PENDING)
+                ConnectPending = true;
+            else
+            {
+                CloseHandle(PendingPipe);
+                PendingPipe = INVALID_HANDLE_VALUE;
+            }
+        }
+    }
+#endif
+
+    bool HasClient() const
+    {
+#if PLATFORM_WINDOWS
+        return ClientPipe != INVALID_HANDLE_VALUE;
+#elif PLATFORM_LINUX
+        return Client >= 0;
+#else
+        return false;
+#endif
+    }
+
+    void SendToken(const char* Data, int Length)
+    {
+#if PLATFORM_WINDOWS
+        if (ClientPipe == INVALID_HANDLE_VALUE)
+            return;
+        OVERLAPPED WriteOv{};
+        HANDLE Ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        WriteOv.hEvent = Ev;
+        DWORD Written = 0;
+        if (!WriteFile(ClientPipe, Data, static_cast<DWORD>(Length), &Written, &WriteOv))
+        {
+            if (GetLastError() == ERROR_IO_PENDING && Ev)
+            {
+                if (WaitForSingleObject(Ev, 250) == WAIT_OBJECT_0)
+                    GetOverlappedResult(ClientPipe, &WriteOv, &Written, FALSE);
+                else
+                    CancelIoEx(ClientPipe, &WriteOv);
+            }
+        }
+        FlushFileBuffers(ClientPipe);
+        if (Ev)
+            CloseHandle(Ev);
+#elif PLATFORM_LINUX
+        if (Client >= 0)
+            send(Client, Data, Length, MSG_NOSIGNAL);
+#endif
+    }
+
     void Finish()
     {
+#if PLATFORM_WINDOWS
+        if (ClientPipe != INVALID_HANDLE_VALUE)
+        {
+            DisconnectNamedPipe(ClientPipe);
+            CloseHandle(ClientPipe);
+            ClientPipe = INVALID_HANDLE_VALUE;
+        }
+#elif PLATFORM_LINUX
         if (Client >= 0)
             close(Client);
         Client = -1;
+#endif
         Request.Reset();
     }
 
-    bool Tick(float)
+    bool AcceptClient()
     {
-        if (Client >= 0 && FPlatformTime::Seconds() > Deadline)
-            Finish();
-        if (Client >= 0)
-            return true;
-
+#if PLATFORM_WINDOWS
+        if (PendingPipe == INVALID_HANDLE_VALUE)
+            StartListener();
+        if (PendingPipe == INVALID_HANDLE_VALUE)
+            return false;
+        if (ConnectPending)
+        {
+            if (!HasOverlappedIoCompleted(&ConnectOverlapped))
+                return false;
+            DWORD Transferred = 0;
+            ConnectPending = false;
+            if (!GetOverlappedResult(PendingPipe, &ConnectOverlapped, &Transferred, FALSE))
+            {
+                CloseHandle(PendingPipe);
+                PendingPipe = INVALID_HANDLE_VALUE;
+                StartListener();
+                return false;
+            }
+            ConnectedReady = true;
+        }
+        if (!ConnectedReady)
+            return false;
+        ClientPipe = PendingPipe;
+        PendingPipe = INVALID_HANDLE_VALUE;
+        ConnectedReady = false;
+        StartListener();
+        return true;
+#elif PLATFORM_LINUX
         Client = accept4(Listener, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
         if (Client < 0)
-            return true;
+            return false;
         struct ucred Peer{};
         socklen_t Size = sizeof(Peer);
         if (getsockopt(Client, SOL_SOCKET, SO_PEERCRED, &Peer, &Size) || Peer.uid != geteuid())
         {
             Finish();
-            return true;
+            return false;
         }
+        return true;
+#else
+        return false;
+#endif
+    }
+
+    bool Tick(float)
+    {
+        if (HasClient() && FPlatformTime::Seconds() > Deadline)
+            Finish();
+        if (HasClient())
+            return true;
+
+        if (!AcceptClient())
+            return true;
         const auto Browser = FocusedAssistant();
         if (!Browser)
         {
@@ -132,6 +298,19 @@ public:
     {
         if (IsRunningCommandlet())
             return;
+#if PLATFORM_WINDOWS
+        // A local same-user Windows named pipe. Connecting is the only request.
+        // No commands, filenames or JavaScript are accepted from clients.
+        if (!InitSecurityDescriptor())
+            return;
+        ConnectEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!ConnectEvent)
+            return;
+        PipeName = FString::Printf(TEXT("\\\\.\\pipe\\cadence-assistant-%u"), GetCurrentProcessId());
+        StartListener();
+        if (PendingPipe == INVALID_HANDLE_VALUE)
+            return;
+#elif PLATFORM_LINUX
         // A local Linux abstract socket. Connecting is the only request.
         // No commands, filenames or JavaScript are accepted from clients.
         sockaddr_un Address{};
@@ -142,15 +321,18 @@ public:
         if (Listener < 0 || bind(Listener, reinterpret_cast<sockaddr*>(&Address),
                 offsetof(sockaddr_un, sun_path) + 1 + Length) || listen(Listener, 4))
             return;
+#else
+        return;
+#endif
         Reply.Reset(NewObject<UCadenceFocusReply>());
         Reply->OnReport = [this](const FString& Id, const FString& Token)
         {
-            if (Client < 0 || Id != Request)
+            if (!HasClient() || Id != Request)
                 return;
             FGuid Value;
             if (FPlatformTime::Seconds() <= Deadline && Bound.IsValid() && Bound.Pin() == FocusedAssistant()
                 && FGuid::ParseExact(Token, EGuidFormats::Digits, Value) && Value.IsValid())
-                send(Client, TCHAR_TO_UTF8(*Value.ToString(EGuidFormats::Digits)), 32, MSG_NOSIGNAL);
+                SendToken(TCHAR_TO_UTF8(*Value.ToString(EGuidFormats::Digits)), 32);
             Finish();
         };
         TickHandle = FTSTicker::GetCoreTicker().AddTicker(
@@ -168,8 +350,28 @@ public:
             Reply.Reset();
         }
         Finish();
+#if PLATFORM_WINDOWS
+        if (PendingPipe != INVALID_HANDLE_VALUE)
+        {
+            if (ConnectPending)
+                CancelIoEx(PendingPipe, &ConnectOverlapped);
+            CloseHandle(PendingPipe);
+            PendingPipe = INVALID_HANDLE_VALUE;
+        }
+        if (ConnectEvent)
+        {
+            CloseHandle(ConnectEvent);
+            ConnectEvent = nullptr;
+        }
+        if (SecurityDescriptor)
+        {
+            LocalFree(SecurityDescriptor);
+            SecurityDescriptor = nullptr;
+        }
+#elif PLATFORM_LINUX
         if (Listener >= 0)
             close(Listener);
+#endif
     }
 };
 

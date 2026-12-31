@@ -512,7 +512,8 @@ class Turns:
             return
         self.info, self.previous = data["info"], data["previous"]
         self.raw = data["raw"]
-        self.result(data["text"], data["status"], data.get("review", ""))
+        self.result(data["text"], data["status"], data.get("review", ""),
+                    edited=bool(data.get("edited")))
 
     def lock(self, busy):
         self.busy = busy
@@ -527,7 +528,7 @@ class Turns:
         self.finish_action.setEnabled(bool(self.recording))
         self.cancel_action.setEnabled(bool(self.recording))
 
-    def result(self, text, status, review=""):
+    def result(self, text, status, review="", *, edited=False):
         self.overlay.hide()
         self.lock(False)
         self.status.setText(status)
@@ -537,6 +538,10 @@ class Turns:
             elif status != "Canceled":
                 self.present()
             return
+        if not edited and text.strip():
+            kind = ("quick" if self.quick else
+                    "cursor" if self.destination and self.destination[0] != os.getpid() else "dictate")
+            self.record_history(text, kind)
         if self.quick:
             QApplication.clipboard().setText(text)
             self.status.setText("Copied")
@@ -781,7 +786,7 @@ class Turns:
         def work():
             try:
                 text = engine.revise(self.editor_input, instruction, words)
-                return dict(text=text, raw=text, status="Edited on device", previous="", info={})
+                return dict(text=text, raw=text, status="Edited on device", previous="", info={}, edited=True)
             except engine.EngineError as exc:
                 return {"error": str(exc)}
         worker(self.processed, work)

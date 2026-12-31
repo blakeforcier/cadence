@@ -985,6 +985,134 @@ class WindowTests(unittest.TestCase):
             clipboard.return_value.setText.assert_called_once_with("Example")
         self.native.paste.assert_called_once()
 
+    def test_recent_history_drawer(self):
+        w = self.window
+        self.assertFalse(w.history_card.isVisible())
+        self.assertFalse(w.history_clear.isEnabled())
+        w.destination = None
+        w.result("First dictation", "On device")
+        w.result("First dictation", "On device")  # consecutive duplicate collapses
+        w.quick = True
+        with patch.object(app.QApplication, "clipboard"):
+            w.result("Quick note", "On device")
+        w.quick = False
+        w.result("Voice edit result", "Edited on device", edited=True)
+        items = integration.load_history(w.history_file)
+        self.assertEqual([i["text"] for i in items], ["Quick note", "First dictation"])
+        self.assertEqual([i["kind"] for i in items], ["quick", "dictate"])
+        w.history_toggle.setChecked(True)
+        self.assertFalse(w.history_card.isHidden())
+        self.assertEqual(w.history_count.text(), "Recent (2)")
+        self.assertTrue(w.history_clear.isEnabled())
+        w.clear_draft()
+        w.insert_history("From history")
+        self.assertEqual(w.draft.toPlainText(), "From history")
+        with patch.object(app.QApplication, "clipboard") as cb:
+            w.copy_history("Quick note")
+            cb.return_value.setText.assert_called_once_with("Quick note")
+        w.clear_history()
+        self.assertEqual(integration.load_history(w.history_file), [])
+        self.assertFalse(w.history_clear.isEnabled())
+
+    def test_match_app_accent_theming(self):
+        w = self.window
+        w.options.accent.setCurrentText("Blue")
+        self.assertEqual(w.settings.value("accent"), "Blue")
+        self.assertIn("#80adf5", self.gui.styleSheet())
+        self.assertEqual(w.meter.accent.name(), "#80adf5")
+        w.options.match_accent.setChecked(False)
+        self.assertEqual(w.settings.value("accent"), "Blue")
+        self.assertIn("#54e68e", self.gui.styleSheet())
+        self.assertEqual(w.meter.accent.name(), "#54e68e")
+        w.options.match_accent.setChecked(True)
+        self.assertIn("#80adf5", self.gui.styleSheet())
+
+    def test_chromium_retry_and_windows_text_field(self):
+        for name in ("Antigravity.exe", "ChatGPT.exe", "chrome.exe"):
+            ready = dict(app=name, field="composer", text_field=True)
+            with patch.object(integration, "context", side_effect=[dict(app=name), ready]):
+                self.assertEqual(integration.snapshot((400, 111), False).result(2), ready)
+            with patch.object(integration, "context", side_effect=[dict(ready, text_field=False), ready]):
+                self.assertEqual(integration.recheck((400, 111), ready, True), ready)
+
+        if os.name == "nt":
+            from desktop import windows_bridge as wb
+
+            class FakeCom:
+                def __init__(self, ctype, patterns=None, readonly=None):
+                    self.ctype = ctype
+                    self.patterns = set(patterns or ())
+                    self.readonly = readonly
+
+                def get(self, obj, slot, *args, kind=None):
+                    if obj == "el" and slot == 21:
+                        return self.ctype
+                    if obj == "el" and slot == 16:
+                        pid = args[0].value
+                        if pid in self.patterns:
+                            return f"pat-{pid}"
+                        raise OSError("missing pattern")
+                    if obj == "pat-10002" and slot == 5:
+                        return 1 if self.readonly else 0
+                    raise OSError("unexpected")
+
+            self.assertTrue(wb._is_text_field(FakeCom(50004), "el"))
+            self.assertFalse(wb._is_text_field(FakeCom(50004, {10002}, readonly=True), "el"))
+            self.assertTrue(wb._is_text_field(FakeCom(50003, {10002, 10014}, readonly=False), "el"))
+            self.assertFalse(wb._is_text_field(FakeCom(50003, {10002}, readonly=False), "el"))
+            self.assertFalse(wb._is_text_field(FakeCom(50030, {10014}), "el"))
+            self.assertTrue(wb._is_text_field(FakeCom(50030, {10032}), "el"))
+            self.assertTrue(wb._is_text_field(FakeCom(50026, {10002, 10014}, readonly=False), "el"))
+
+    @unittest.skipUnless(os.name == "nt", "Windows named pipe test")
+    def test_windows_unreal_assistant_named_pipe(self):
+        import ctypes as c
+        from threading import Event, Thread
+        from desktop import windows_bridge as wb
+
+        pid = os.getpid()
+        pipe_name = rf"\\.\pipe\cadence-assistant-{pid}"
+        token = b"0123456789ABCDEF0123456789ABCDEF"
+        ready = Event()
+        k32 = c.WinDLL("kernel32", use_last_error=True)
+        k32.CreateNamedPipeW.restype = c.c_void_p
+
+        def serve(payload):
+            h = k32.CreateNamedPipeW(
+                c.c_wchar_p(pipe_name), 0x2, 0x4 | 0x2 | 0x0 | 0x8, 1, 64, 0, 0, None
+            )
+            ready.set()
+            try:
+                if k32.ConnectNamedPipe(c.c_void_p(h), None) or c.get_last_error() == 535:
+                    if payload:
+                        written = c.c_uint32()
+                        k32.WriteFile(c.c_void_p(h), payload, len(payload), c.byref(written), None)
+                        k32.FlushFileBuffers(c.c_void_p(h))
+                    k32.DisconnectNamedPipe(c.c_void_p(h))
+            finally:
+                k32.CloseHandle(c.c_void_p(h))
+
+        t = Thread(target=serve, args=(token,), daemon=True)
+        t.start()
+        self.assertTrue(ready.wait(2))
+        self.assertEqual(wb._unreal_assistant(pid), token.decode("ascii"))
+        t.join(2)
+
+        with patch.object(wb, "_foreground", return_value=True), \
+                patch.object(wb, "_app", return_value="UnrealEditor.exe"), \
+                patch.object(wb, "_unreal_assistant", return_value=token.decode("ascii")):
+            ctx = wb.context((pid, 1234), caret=True)
+            self.assertTrue(ctx["text_field"])
+            self.assertEqual(ctx["caret"], 0)
+            self.assertEqual(ctx["field"], f"unreal:{pid}:{token.decode('ascii')}")
+
+        with patch.object(wb, "_foreground", return_value=True), \
+                patch.object(wb, "_app", return_value="UnrealEditor.exe"), \
+                patch.object(wb, "_unreal_assistant", return_value=None):
+            ctx = wb.context((pid, 1234), caret=True)
+            self.assertEqual(ctx["field"], "")
+            self.assertFalse(ctx.get("text_field", False))
+
 
 if __name__ == "__main__":
     unittest.main()

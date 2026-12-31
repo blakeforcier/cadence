@@ -10,7 +10,7 @@ from PySide6.QtCore import (QEvent, QLockFile, QProcess, QSettings, QStandardPat
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel,
                                QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
-                               QSystemTrayIcon, QVBoxLayout, QWidget)
+                               QScrollArea, QSystemTrayIcon, QVBoxLayout, QWidget)
 
 ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
@@ -43,48 +43,67 @@ import hotkeys
 from desktop import integration, native, speech
 
 
-from desktop.options import Options, combine
+from desktop.options import Options, THEMES, combine
 from desktop.floating import Actions, Overlay, Review
 from desktop.turns import Turns
 
 
-STYLE = """
-QWidget {background:#000;color:#f4f8f5;font-size:14px;}
-QLabel {background:transparent;}
-QLabel#title {font-size:19px;font-weight:700;}
-QLabel#detail {color:#adb6b0;font-size:13px;}
-QLabel#status {color:#93f8b8;}
-QLabel#clock {font-family:Consolas,monospace;color:#bdcfc3;font-size:15px;}
-QFrame#hero {border:1px solid #20432e;border-radius:21px;
- background:qradialgradient(cx:0.33,cy:0,radius:0.88,fx:0.33,fy:0,stop:0 #103622,stop:0.6 #081a10,stop:1 #070a08);}
-QFrame#paper {border:1px solid #282d2a;border-radius:20px;}
-QFrame#line {background:#282d2a;}
-QPushButton,QComboBox,QLineEdit,QPlainTextEdit,QMenu {
- background:#121715;border:1px solid #303933;border-radius:10px;padding:9px;}
-QPlainTextEdit {font-size:16px;selection-background-color:#19623b;}
-QPlainTextEdit#draft {font-size:18px;background:transparent;border:none;padding:0;}
-QPushButton {background:#212522;border:none;padding:9px 14px;font-weight:500;}
-QPushButton:hover,QMenu::item:selected {background:#2e3531;}
-QPushButton#primary {background:#54e68e;color:#021b0d;font-size:16px;font-weight:700;border-radius:23px;padding:12px 24px;}
-QPushButton#primary:hover {background:#82f3ac;}
-QPushButton#primary:checked {background:#ff9d9f;color:#341619;}
-QPushButton#accent {background:#102e1d;color:#93f8b8;}
-QPushButton#accent:hover {background:#19452c;}
-QPushButton#flat {background:transparent;color:#c3d3c8;padding:7px 9px;}
-QPushButton#flat:hover {background:#212522;}
-QPushButton:disabled,QPushButton#accent:disabled,QPushButton#flat:disabled,QComboBox:disabled {color:#718076;}
-QPushButton:focus,QLineEdit:focus,QComboBox:focus {outline:1px solid #54e68e;}
-QMenu::item {padding:6px 15px;}
-QCheckBox {spacing:9px;}
-QCheckBox::indicator {width:15px; height:15px; background:#07100b; border:1px solid #648472; border-radius:5px;}
-QCheckBox::indicator:checked {background:#70f6a2; border:1px solid #70f6a2;}
-QListWidget {border:none;outline:none;}
-QListWidget::item {padding:11px 10px;border-radius:10px;color:#ccd5cf;}
-QListWidget::item:selected {background:#102e1d;color:#93f8b8;}
-QListWidget::item:hover:!selected {background:#212522;}
-QProgressBar {background:#14271b; border-radius:4px; max-height:8px;}
-QProgressBar::chunk {background:#70f6a2; border-radius:4px;}
+def build_style(accent="Emerald", match_accent=True):
+    theme = THEMES.get(accent if match_accent else "Emerald", THEMES["Emerald"])
+    return f"""
+QWidget {{background:#000;color:#f4f8f5;font-size:14px;}}
+QLabel {{background:transparent;}}
+QLabel#title {{font-size:19px;font-weight:700;}}
+QLabel#detail {{color:#adb6b0;font-size:13px;}}
+QLabel#status {{color:{theme['text']};}}
+QLabel#clock {{font-family:Consolas,monospace;color:#bdcfc3;font-size:15px;}}
+QFrame#hero {{border:1px solid {theme['border']};border-radius:21px;
+ background:qradialgradient(cx:0.33,cy:0,radius:0.88,fx:0.33,fy:0,stop:0 {theme['surface']},stop:0.6 {theme['surface2']},stop:1 #070a08);}}
+QFrame#paper {{border:1px solid #282d2a;border-radius:20px;}}
+QFrame#history_drawer {{background:#0d0f0e;border:1px solid #282d2a;border-radius:16px;}}
+QFrame#history_item {{background:#141715;border-radius:11px;}}
+QFrame#history_item:hover {{background:#1a1f1c;}}
+QLabel#history_text {{color:#f4f8f5;font-size:13px;}}
+QLabel#history_meta {{color:#adb6b0;font-size:11px;}}
+QLabel#history_badge {{background:{theme['muted']};color:{theme['text']};border-radius:6px;padding:2px 6px;font-size:11px;font-weight:600;}}
+QFrame#line {{background:#282d2a;}}
+QScrollArea {{border:none;background:transparent;}}
+QScrollArea > QWidget > QWidget {{background:transparent;}}
+QPushButton,QComboBox,QLineEdit,QPlainTextEdit,QMenu {{
+ background:#121715;border:1px solid #303933;border-radius:10px;padding:9px;}}
+QPlainTextEdit {{font-size:16px;selection-background-color:{theme['select']};}}
+QPlainTextEdit#draft {{font-size:18px;background:transparent;border:none;padding:0;}}
+QPushButton {{background:#212522;border:none;padding:9px 14px;font-weight:500;}}
+QPushButton:hover,QMenu::item:selected {{background:#2e3531;}}
+QPushButton#primary {{background:{theme['accent']};color:{theme['ink']};font-size:16px;font-weight:700;border-radius:23px;padding:12px 24px;}}
+QPushButton#primary:hover {{background:{theme['hover']};}}
+QPushButton#primary:checked {{background:#ff9d9f;color:#341619;}}
+QPushButton#accent {{background:{theme['muted']};color:{theme['text']};}}
+QPushButton#accent:hover {{background:{theme['muted_hover']};}}
+QPushButton#flat {{background:transparent;color:#c3d3c8;padding:7px 9px;}}
+QPushButton#flat:hover {{background:#212522;}}
+QPushButton#flat:checked {{background:{theme['muted']};color:{theme['text']};}}
+QPushButton#history_flat {{background:transparent;color:#c3d3c8;padding:4px 8px;font-size:12px;border-radius:8px;}}
+QPushButton#history_flat:hover {{background:#212522;}}
+QPushButton#history_accent {{background:{theme['muted']};color:{theme['text']};padding:4px 8px;font-size:12px;border-radius:8px;}}
+QPushButton#history_accent:hover {{background:{theme['muted_hover']};}}
+QPushButton:disabled,QPushButton#accent:disabled,QPushButton#flat:disabled,QComboBox:disabled {{color:#718076;}}
+QPushButton:focus,QLineEdit:focus,QComboBox:focus {{outline:1px solid {theme['accent']};}}
+QMenu::item {{padding:6px 15px;}}
+QCheckBox {{spacing:9px;}}
+QCheckBox::indicator {{width:15px; height:15px; background:#07100b; border:1px solid {theme['check_border']}; border-radius:5px;}}
+QCheckBox::indicator:checked {{background:{theme['soft']}; border:1px solid {theme['soft']};}}
+QListWidget {{border:none;outline:none;}}
+QListWidget#settings_nav {{background:#070a08;border-right:1px solid #282d2a;padding:8px 6px;border-radius:12px;}}
+QListWidget::item {{padding:11px 10px;border-radius:10px;color:#ccd5cf;}}
+QListWidget::item:selected {{background:{theme['muted']};color:{theme['text']};}}
+QListWidget::item:hover:!selected {{background:#151a17;}}
+QProgressBar {{background:{theme['bar_bg']}; border-radius:4px; max-height:8px;}}
+QProgressBar::chunk {{background:{theme['soft']}; border-radius:4px;}}
 """
+
+
+STYLE = build_style()
 
 
 class Meter(QWidget):
@@ -94,11 +113,16 @@ class Meter(QWidget):
         self.setMinimumHeight(70)
         self.setMaximumHeight(90)
         self.levels = []
+        self.accent = QColor(THEMES["Emerald"]["accent"])
         self.idle = []
         for i in range(101):
             envelope = sum(a * math.exp(-((i / 100 - b) / c) ** 2) for a, b, c in
                            [(.42, .22, .064), (.96, .40, .082), (.66, .59, .075), (.36, .76, .056)])
             self.idle.append(envelope * (.64 + .27 * math.sin(i * 1.87) + .1 * math.cos(i * 3.15)))
+
+    def set_accent(self, color):
+        self.accent = QColor(color)
+        self.update()
 
     def sample(self, level=None):
         self.levels = [] if level is None else (self.levels + [level])[-101:]
@@ -109,9 +133,12 @@ class Meter(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
         values = [0.] * (101 - len(self.levels)) + self.levels if self.levels else self.idle
         mid = self.height() // 2
+        r, g, b, _ = self.accent.getRgbF()
         for i, level in enumerate(values):
             t = i / 100
-            color = QColor.fromRgbF(.22 + .4*t, .86 + .13*t, .45 + .32*t, min(1., .22 + 5*t))
+            color = QColor.fromRgbF(min(1., r * (.7 + .45 * t)),
+                                    min(1., g * (.85 + .22 * t)),
+                                    min(1., b * (.75 + .35 * t)), min(1., .22 + 5 * t))
             painter.setPen(QPen(color, min(4., self.width()/160), Qt.SolidLine, Qt.RoundCap))
             x = 2 + round((self.width()-4) * t)
             h = max(1, round(level * (mid-5)))
@@ -200,6 +227,8 @@ class Cadence(Turns, QWidget):
         self.setWindowTitle("Cadence")
         self.resize(650, 640)
         self.settings = QSettings("Cadence", "Desktop")
+        ini = self.settings.fileName()
+        self.history_file = Path(ini).parent / "history.json" if ini.lower().endswith(".ini") else None
         self.model = speech.Transcriber()
         self.gesture = speech.Gesture()
         self.overlay = Overlay(self)
@@ -301,6 +330,11 @@ class Cadence(Turns, QWidget):
         self.count = QLabel(objectName="detail")
         header = combine(QLabel("Draft", objectName="title"), self.count)
         header.addStretch()
+        self.history_toggle = QPushButton("Recent", objectName="flat")
+        self.history_toggle.setCheckable(True)
+        self.history_toggle.setToolTip("Recent dictations")
+        self.history_toggle.toggled.connect(self.toggle_history)
+        header.addWidget(self.history_toggle)
         self.undo = QPushButton("Undo", objectName="flat")
         self.redo = QPushButton("Redo", objectName="flat")
         self.clear = QPushButton("Clear", objectName="flat")
@@ -327,6 +361,8 @@ class Cadence(Turns, QWidget):
         tools.addStretch()
         sheet.addWidget(self.tools)
         layout.addWidget(paper, 1)
+        self.history_card = self.build_history()
+        layout.addWidget(self.history_card)
         self.draft.textChanged.connect(self.refresh_tools)
         self.draft.undoAvailable.connect(self.refresh_tools)
         self.draft.redoAvailable.connect(self.refresh_tools)
@@ -420,8 +456,124 @@ class Cadence(Turns, QWidget):
         self.schedule.timeout.connect(self.check_updates)
         self.init_turns()
         self.options = Options(self)
+        self.apply_theme()
+        self.refresh_history()
         self.provider_changed()
         self.auth_done("Ready to dictate")
+
+    def apply_theme(self):
+        accent = self.settings.value("accent", "Emerald")
+        match = self.pref("matchAccent", True)
+        theme = THEMES.get(accent if match else "Emerald", THEMES["Emerald"])
+        css = build_style(accent, match)
+        app = QApplication.instance()
+        if app and app.styleSheet() != css:
+            app.setStyleSheet(css)
+        self.meter.set_accent(theme["accent"])
+
+    def build_history(self):
+        card = QFrame(objectName="history_drawer")
+        card.hide()
+        box = QVBoxLayout(card)
+        box.setContentsMargins(15, 11, 15, 12)
+        box.setSpacing(8)
+        self.history_count = QLabel("Recent", objectName="title")
+        self.history_clear = QPushButton("Clear", objectName="history_flat")
+        self.history_clear.setToolTip("Clear recent dictations")
+        self.history_clear.clicked.connect(self.clear_history)
+        top = QHBoxLayout()
+        top.addWidget(self.history_count)
+        top.addStretch()
+        top.addWidget(self.history_clear)
+        box.addLayout(top)
+        sep = QFrame(objectName="line")
+        sep.setFixedHeight(1)
+        box.addWidget(sep)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setMaximumHeight(190)
+        holder = QWidget()
+        self.history_list = QVBoxLayout(holder)
+        self.history_list.setContentsMargins(0, 0, 0, 0)
+        self.history_list.setSpacing(6)
+        scroll.setWidget(holder)
+        box.addWidget(scroll)
+        return card
+
+    def toggle_history(self, show):
+        if show:
+            self.refresh_history()
+        self.history_card.setVisible(show)
+
+    def record_history(self, text, kind="dictate"):
+        integration.append_history(text, kind, self.history_file)
+        self.refresh_history()
+
+    def clear_history(self):
+        integration.clear_history(self.history_file)
+        self.refresh_history()
+
+    def copy_history(self, text):
+        QApplication.clipboard().setText(text)
+        self.status.setText("Copied from history")
+
+    def insert_history(self, text):
+        if self.busy or self.recording:
+            return
+        cursor = self.draft.textCursor()
+        cursor.insertText(text)
+        self.draft.setTextCursor(cursor)
+        self.draft.setFocus()
+
+    def refresh_history(self):
+        while self.history_list.count():
+            item = self.history_list.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        items = integration.load_history(self.history_file)
+        self.history_count.setText(f"Recent ({len(items)})" if items else "Recent")
+        self.history_clear.setEnabled(bool(items))
+        if not items:
+            empty = QLabel("Completed dictations appear here.", objectName="detail")
+            self.history_list.addWidget(empty)
+            return
+        labels = {"cursor": "Shortcut", "quick": "Quick", "dictate": "Editor"}
+        for entry in items:
+            text = entry["text"]
+            stamp = entry.get("time")
+            when = (time.strftime("%I:%M %p", time.localtime(stamp)).lstrip("0")
+                    if isinstance(stamp, (int, float)) else "")
+            row = QFrame(objectName="history_item")
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(10, 8, 10, 8)
+            row_layout.setSpacing(10)
+            info = QVBoxLayout()
+            info.setSpacing(4)
+            compact = " ".join(text.split())
+            preview = QLabel(compact[:140] + ("…" if len(compact) > 140 else ""),
+                             objectName="history_text")
+            preview.setTextFormat(Qt.PlainText)
+            preview.setWordWrap(True)
+            badge = QLabel(labels.get(entry.get("kind"), "Dictation"), objectName="history_badge")
+            meta = QHBoxLayout()
+            meta.setSpacing(7)
+            meta.addWidget(badge)
+            meta.addWidget(QLabel(when, objectName="history_meta"))
+            meta.addStretch()
+            info.addWidget(preview)
+            info.addLayout(meta)
+            copy_btn = QPushButton("Copy", objectName="history_flat")
+            copy_btn.setToolTip("Copy to clipboard")
+            copy_btn.clicked.connect(lambda _=False, t=text: self.copy_history(t))
+            insert_btn = QPushButton("Insert", objectName="history_accent")
+            insert_btn.setToolTip("Insert into draft")
+            insert_btn.clicked.connect(lambda _=False, t=text: self.insert_history(t))
+            row_layout.addLayout(info, 1)
+            row_layout.addWidget(copy_btn)
+            row_layout.addWidget(insert_btn)
+            self.history_list.addWidget(row)
+        self.history_list.addStretch()
 
     def record_clicked(self):
         self.toggle()

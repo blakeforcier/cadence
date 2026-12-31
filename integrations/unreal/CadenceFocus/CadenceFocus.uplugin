@@ -7,6 +7,6 @@
   "EnabledByDefault": true,
   "CanContainContent": false,
   "Modules": [
-    { "Name": "CadenceFocus", "Type": "Editor", "LoadingPhase": "PostEngineInit", "PlatformAllowList": ["Linux"] }
+    { "Name": "CadenceFocus", "Type": "Editor", "LoadingPhase": "PostEngineInit", "PlatformAllowList": ["Linux", "Win64"] }
   ]
 }

@@ -50,8 +50,23 @@ def context(target, sites, selection=True, *, caret=False):
         return {"unavailable": True}
 
 
-def _t3(info):
-    return info.get("app", "").lower() in ("com.t3tools.t3code", "t3 code.exe", "t3code.exe")
+ELECTRON_APPS = frozenset((
+    "com.t3tools.t3code", "t3 code.exe", "t3code.exe",
+    "antigravity.exe", "chatgpt.exe",
+    "code.exe", "cursor.exe", "windsurf.exe",
+    "slack.exe", "discord.exe", "notion.exe", "electron.exe",
+))
+CHROMIUM_APPS = ELECTRON_APPS | frozenset((
+    "chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe", "opera.exe",
+))
+
+
+def _chromium(info):
+    return info.get("app", "").lower() in CHROMIUM_APPS
+
+
+def _electron(info):
+    return info.get("app", "").lower() in ELECTRON_APPS
 
 
 def snapshot(target, sites, selection=True, *, caret=False):
@@ -61,9 +76,13 @@ def snapshot(target, sites, selection=True, *, caret=False):
         def read():
             return context(target, sites, selection, caret=True) if caret else context(target, sites, selection)
         first = read()
-        # Electron can publish its accessibility tree just after the shortcut.
-        # Never adopt a different known field or selection on the second read.
-        if _t3(first) and not first.get("password") and not first.get("text_field"):
+        # Electron can publish its accessibility tree just after the shortcut;
+        # browsers only need a retry when no focused field was reported yet.
+        retry = (not first.get("password") and (
+            (_electron(first) and not first.get("text_field")) or
+            (_chromium(first) and not first.get("field"))
+        ))
+        if retry:
             time.sleep(.05)
             current = read()
             if not matches(first, current):
@@ -103,7 +122,7 @@ def recheck(target, before, selection):
     # mismatch or protected field. Do not replay any paste or keystrokes.
     keys = ("app", "host", "field")
     missing = any(before.get(k) and not current.get(k) for k in keys)
-    if _t3(before) and before.get("text_field") and not current.get("text_field"):
+    if _chromium(before) and before.get("text_field") and not current.get("text_field"):
         missing = True
     if (not current.get("password") and before.get("field") and missing and
             not any(before.get(k) and current.get(k) and before[k] != current[k] for k in keys) and
@@ -232,3 +251,67 @@ def login_item(enable=None):
         # Keep previous sign-in choices intact until explicitly changed.
         return path.is_file() and path.read_bytes() in (data, item(args))
     return False
+
+
+HISTORY_LIMIT = 20
+
+
+def history_path():
+    from pathlib import Path
+    from PySide6.QtCore import QStandardPaths
+    folder = QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation)
+    return Path(folder or Path.home() / ".local/share/Cadence") / "history.json"
+
+
+def _write_history(path, items):
+    import os
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(".tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    fd = os.open(temp, flags, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(items, handle, ensure_ascii=False)
+    except Exception:
+        temp.unlink(missing_ok=True)
+        raise
+    temp.replace(path)
+
+
+def load_history(path=None):
+    target = path or history_path()
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+        if not isinstance(data, list):
+            return []
+        return [item for item in data
+                if isinstance(item, dict) and isinstance(item.get("text"), str)
+                and item["text"].strip()][:HISTORY_LIMIT]
+    except (OSError, ValueError):
+        return []
+
+
+def append_history(text, kind="dictate", path=None):
+    """Save a completed dictation locally, capped at HISTORY_LIMIT entries."""
+    cleaned = text.strip() if isinstance(text, str) else ""
+    if not cleaned:
+        return
+    target = path or history_path()
+    try:
+        items = load_history(target)
+        entry = {"text": cleaned, "time": int(time.time()), "kind": kind}
+        if items and items[0].get("text") == cleaned:
+            items[0] = entry
+        else:
+            items.insert(0, entry)
+        _write_history(target, items[:HISTORY_LIMIT])
+    except OSError:
+        pass
+
+
+def clear_history(path=None):
+    target = path or history_path()
+    try:
+        _write_history(target, [])
+    except OSError:
+        pass
